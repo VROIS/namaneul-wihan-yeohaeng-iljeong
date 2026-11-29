@@ -1,11 +1,9 @@
-// ⚠️ 수정금지(승인필요) 2026-09-09 사장님 확정 = 응답 번역
-
 import { and, eq, inArray } from "drizzle-orm";
 import * as schema from "../../shared/schema";
 import { LANGS } from "../lib/services/shared/language-instruction";
 import type { Db } from "../db-types";
 
-const { placeTranslations } = schema;
+const { placeTranslations, placeSeedRaw } = schema;
 
 export async function readCachedPlaceTranslations(
   db: Db,
@@ -36,18 +34,13 @@ export async function readCachedPlaceTranslations(
   return result;
 }
 
-/** applyItineraryTranslations = 제미니 호출 없음(사장님 2026-08-27 = 끔). */
+// ⚠️ 수정금지(승인필요) 2026-11-29 사장님 결정 = 여정 응답 = 장소 번호로 창고 고정 요소(묘사·요약·가격·PID·cid·리뷰 수) 빈칸만 채움 · 저장된 값은 그대로 · 그 언어가 없으면 영어 (정본 2026-11-26 v2)
 export async function applyItineraryTranslations<T extends Record<string, any>>(
   db: Db,
   itinerary: T,
   language: string,
 ): Promise<T> {
-  if (
-    !itinerary ||
-    language === "ko" ||
-    !(LANGS as readonly string[]).includes(language)
-  )
-    return itinerary;
+  if (!itinerary) return itinerary;
   const days: any[] = Array.isArray(itinerary.days) ? itinerary.days : [];
   const psrIdOf = (slot: any): number | null => {
     const m = /^db-(\d+)$/.exec(String(slot?.id ?? ""));
@@ -61,7 +54,27 @@ export async function applyItineraryTranslations<T extends Record<string, any>>(
     }
   if (ids.size === 0) return itinerary;
 
-  const primary = await readCachedPlaceTranslations(db, [...ids], language);
+  const rows = await db
+    .select({
+      id: placeSeedRaw.id,
+      summaryKo: placeSeedRaw.summaryKo,
+      editorialSummary: placeSeedRaw.editorialSummary,
+      priceEur: placeSeedRaw.priceEur,
+      googlePlaceId: placeSeedRaw.googlePlaceId,
+      googleMapsUri: placeSeedRaw.googleMapsUri,
+      googleReviewCount: placeSeedRaw.googleReviewCount,
+    })
+    .from(placeSeedRaw)
+    .where(inArray(placeSeedRaw.id, [...ids]));
+  const psr = new Map(rows.map((r) => [r.id, r]));
+  const translated =
+    language !== "ko" && (LANGS as readonly string[]).includes(language);
+  const primary = translated
+    ? await readCachedPlaceTranslations(db, [...ids], language)
+    : new Map<
+        number,
+        { summary: string | null; editorialSummary: string | null }
+      >();
   const enIds =
     language === "en"
       ? []
@@ -76,7 +89,6 @@ export async function applyItineraryTranslations<T extends Record<string, any>>(
           number,
           { summary: string | null; editorialSummary: string | null }
         >();
-  if (primary.size === 0 && fallbackEn.size === 0) return itinerary;
 
   return {
     ...itinerary,
@@ -86,15 +98,38 @@ export async function applyItineraryTranslations<T extends Record<string, any>>(
         ...d,
         places: d.places.map((s: any) => {
           const id = psrIdOf(s);
-          const t = id != null ? primary.get(id) : undefined;
-          const e = id != null ? fallbackEn.get(id) : undefined;
-          if (!t && !e) return s;
-          const editorialSummary = t?.editorialSummary || e?.editorialSummary;
-          const summary = t?.summary || e?.summary;
+          if (id == null) return s;
+          const w = psr.get(id);
+          const t = primary.get(id);
+          const e = fallbackEn.get(id);
+          const koEditorial = s.editorialSummary || w?.editorialSummary;
+          const koSummary = s.summaryKo || w?.summaryKo;
+          const editorialSummary = translated
+            ? t?.editorialSummary || e?.editorialSummary
+            : koEditorial || e?.editorialSummary;
+          const summary = translated
+            ? t?.summary || e?.summary
+            : koSummary || e?.summary;
+          const price =
+            !s.isMealSlot && s.estimatedPriceEur === undefined && w
+              ? w.priceEur
+              : undefined;
           return {
             ...s,
-            ...(editorialSummary ? { editorialSummary } : {}),
-            ...(summary ? { summaryKo: summary } : {}),
+            ...(editorialSummary || translated
+              ? { editorialSummary: editorialSummary || null }
+              : {}),
+            ...(summary || translated ? { summaryKo: summary || null } : {}),
+            ...(price != null ? { estimatedPriceEur: Number(price) } : {}),
+            ...(!s.googlePlaceId && w?.googlePlaceId
+              ? { googlePlaceId: w.googlePlaceId }
+              : {}),
+            ...(!s.googleMapsUri && w?.googleMapsUri
+              ? { googleMapsUri: w.googleMapsUri }
+              : {}),
+            ...(!s.userRatingCount && w?.googleReviewCount
+              ? { userRatingCount: w.googleReviewCount }
+              : {}),
           };
         }),
       };

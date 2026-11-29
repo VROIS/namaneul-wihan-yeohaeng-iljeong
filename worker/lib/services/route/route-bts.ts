@@ -1,4 +1,4 @@
-// ⚠️ 수정금지(승인필요) 2026-10-10 사장님 결정 = BTS 하루 = 고른 활동을 전부 넣고 점심·저녁은 메인 앱과 같은 식당 고르기로 자동 · 점심은 각 자리에 넣어 시각표를 깔아 본 결과로 고르고 저녁은 공연장 근처 · 이동 ×배수 · 끝 = 공연 시작 (정본 §)
+// ⚠️ 수정금지(승인필요) 2026-11-29 사장님 결정 = BTS 하루 = 공연장 출발 · 고른 활동 전부를 가까운 순 한 줄 · 점심 = 활동 1곳 이상 뒤 자리 중 시각표를 깔아 본 결과로(식당 = 앞 활동 근처) · 저녁 = 공연장 근처 · 이동 ×배수 · 끝 = 공연 시작 (정본 2026-11-26 v2)
 import type { PlaceResult } from "../agents/types";
 import { nearestChain } from "@shared/geo";
 import { retimeDay } from "@shared/day-retime";
@@ -77,7 +77,7 @@ export function buildBtsDay(inp: BtsDayInput): BtsDayOutput {
   let items: Item[] = [...actsItems, ...dinnerItem];
   let lunchPick: PlaceResult | null = null;
   let bestKey: number[] | null = null;
-  for (let j = 0; j <= actsItems.length; j++) {
+  for (let j = actsItems.length ? 1 : 0; j <= actsItems.length; j++) {
     const lunchR = inp.peekLunch(j === 0 ? center : actsItems[j - 1].p);
     if (!lunchR) continue;
     const cand: Item[] = [

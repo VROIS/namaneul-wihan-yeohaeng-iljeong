@@ -40,6 +40,7 @@ import {
   pickPlaceImage,
 } from "../lib/services/shared/place-image";
 import { addMinutes, guideCostForDay } from "./pricing";
+import { toMin } from "../../shared/day-retime";
 import { shouldApplyGuidePrice } from "../lib/services/transport/guide-pricing";
 import type { Db } from "../db-types";
 
@@ -374,6 +375,25 @@ export async function finalizeDbOnlyItinerary(
         transit_min: routeResponse.days?.find((rd) => rd.day === lastDay.day)
           ?.final_move_min,
       });
+      // ⚠️ 수정금지(승인필요) 2026-11-29 사장님 결정 = 공연 시간 블록은 비워 둔다 = 공연 시작 전에 못 끝나는 장소는 공연 끝(3시간) 뒤로 넘겨 시각표 순서대로 보인다 (정본 2026-11-26 v2)
+      const show = lastDay.places.pop();
+      const showStart = toMin(finalTime);
+      const cut = lastDay.places.findIndex(
+        (p: any, i: number, a: any[]) =>
+          toMin(p.endTime) > showStart ||
+          toMin(p.endTime) < toMin(p.startTime) ||
+          (i > 0 && toMin(p.startTime) < toMin(a[i - 1].startTime)),
+      );
+      const late = cut < 0 ? [] : lastDay.places.splice(cut);
+      let t = showStart + 180;
+      for (const p of late) {
+        const stay = (toMin(p.endTime) - toMin(p.startTime) + 1440) % 1440;
+        const s = t + (p.transit_min || 0);
+        p.startTime = addMinutes("00:00", s);
+        p.endTime = addMinutes("00:00", s + stay);
+        t = s + stay;
+      }
+      lastDay.places.push(show, ...late);
     }
   }
 
