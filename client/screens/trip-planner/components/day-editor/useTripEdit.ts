@@ -67,6 +67,7 @@ export function useTripEdit(planner: PlannerApi, day: DayPlan) {
     dayAccommodations,
     setEditingDay,
     currentItineraryId,
+    ownItineraryId,
     setCurrentItineraryId,
     t,
     i18n,
@@ -368,6 +369,7 @@ export function useTripEdit(planner: PlannerApi, day: DayPlan) {
           anchor: anchorOf(d, dayAccommodations),
         };
       });
+      // ⚠️ 수정금지(승인필요) 2026-12-03 사장님 결정 = 남의 여정(공개 여정 포함) 수정 완료 = 그 사람 이름의 새 여정 (정본 §43차)
       const res = await apiRequest("POST", "/api/routes/generate", {
         destination: itinerary.destination,
         startDate: itinerary.startDate,
@@ -378,12 +380,12 @@ export function useTripEdit(planner: PlannerApi, day: DayPlan) {
         companionCount: itinerary.companionCount,
         travelPace: itinerary.metadata?.travelPace,
         language: i18n.language || "ko",
-        itineraryId: currentItineraryId,
+        itineraryId: ownItineraryId,
         sourceMode: itinerary.metadata?._sourceMode,
         vibes: (itinerary.vibeWeights ?? []).map((v) => v.vibe),
         curationFocus: itinerary.metadata?.curationFocus,
         finalDays,
-        ...(currentItineraryId
+        ...(ownItineraryId
           ? {}
           : { baseItinerary: { ...itinerary, days: undefined } }),
       });

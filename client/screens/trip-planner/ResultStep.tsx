@@ -40,6 +40,7 @@ export default function ResultStep({ planner }: { planner: PlannerApi }) {
     justSaved,
     handleSaveItinerary,
     currentItineraryId,
+    ownItineraryId,
     videoBtn,
     formData,
     dayAccommodations,
@@ -509,6 +510,8 @@ export default function ResultStep({ planner }: { planner: PlannerApi }) {
                 mode: "itinerary",
                 itineraryId: currentItineraryId,
                 canGenerate: true,
+                // ⚠️ 수정금지(승인필요) 2026-12-03 사장님 결정 = 남의 여정(공개 여정 포함)에서 영상 만들기 = 그 사람 이름의 새 여정을 먼저 저장하고 거기에 영상 (정본 §43차)
+                ensureOwn: ownItineraryId ? undefined : handleSaveItinerary,
               }
             : null
         }

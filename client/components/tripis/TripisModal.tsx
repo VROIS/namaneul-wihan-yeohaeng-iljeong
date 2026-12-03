@@ -70,6 +70,7 @@ export type TripisOpenParams =
       day?: number;
       canGenerate?: boolean;
       fromLink?: boolean;
+      ensureOwn?: () => Promise<number | null | undefined>;
     }
   | { mode: "guide"; guides: GuideRow[]; index: number };
 
@@ -204,14 +205,25 @@ function TripisModalInner({
     }
     setIsRequesting(true);
     try {
+      // ⚠️ 수정금지(승인필요) 2026-12-03 사장님 결정 = 남의 여정이면 그 사람 이름의 새 여정을 먼저 저장하고 그 번호에 영상 (정본 §43차)
+      const genId =
+        params.mode === "itinerary" && params.ensureOwn
+          ? await params.ensureOwn()
+          : itineraryId;
+      if (genId == null) return;
       // ⚠️ 수정금지(승인필요) 2026-08-05 = apiRequest 가 !ok 응답을 이미 throw 하므로(query-client.ts
       await apiRequest(
         "POST",
-        `/api/itineraries/${itineraryId}/video/generate`,
+        `/api/itineraries/${genId}/video/generate`,
         // 2026-08-22 사장님 승인 = 영상 다국어 = 앱 언어 동봉(서버 미지원값 = ko 처리)
         { day: effectiveDay, language: i18n.language },
       );
-      await loadAll();
+      if (genId === itineraryId) await loadAll();
+      else {
+        const vr = await apiRequest("GET", `/api/itineraries/${genId}/video`);
+        const v = await vr.json();
+        if (mountedRef.current) setVideoByDay(v.videoByDay || {});
+      }
     } catch (e: any) {
       // ⚠️ 수정금지(승인필요) 2026-08-05 사장님 SSOT = 크레딧부족 공용 헬퍼(§16 5곳 공용).
       const shortfall = parseCreditShortfall(e?.message);

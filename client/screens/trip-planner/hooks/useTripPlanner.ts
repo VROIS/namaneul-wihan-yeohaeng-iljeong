@@ -88,6 +88,19 @@ export function useTripPlanner(initialRequest?: Partial<TripFormData>) {
   const [currentItineraryId, setCurrentItineraryId] = useState<number | null>(
     null,
   );
+  // ⚠️ 수정금지(승인필요) 2026-12-03 사장님 결정 = 연 여정의 주인 · 남의 여정(공개 여정 포함)을 저장·수정 완료·영상 만들기 하면 그 사람 이름의 새 여정 (정본 §43차)
+  const [loadedOwner, setLoadedOwner] = useState<{
+    id: number;
+    userId: string | null;
+  } | null>(null);
+  const ownItineraryId =
+    currentItineraryId != null &&
+    !(
+      loadedOwner?.id === currentItineraryId &&
+      loadedOwner.userId !== (authUser?.id ?? null)
+    )
+      ? currentItineraryId
+      : null;
   const [sharedEntry, setSharedEntry] = useState(false);
   const [restoredTrip, setRestoredTrip] = useState(false);
   // ⚠️ 수정금지(승인필요) 2026-10-10 사장님 결정 = 헤더 버튼 2단 = 저장(💾→✓) 성공하면 영상(🎞) · 프로필에서 열면 영상 · 여정 수정에 들어가면 다시 저장(💾) (정본 §)
@@ -158,7 +171,7 @@ export function useTripPlanner(initialRequest?: Partial<TripFormData>) {
     itinerary,
     dayAccommodations,
     aiOpinionData,
-    currentItineraryId,
+    currentItineraryId: ownItineraryId,
     setCurrentItineraryId,
     onSaved: () => setVideoBtn(true),
     t,
@@ -361,6 +374,7 @@ export function useTripPlanner(initialRequest?: Partial<TripFormData>) {
               ? data.vibes
               : prev.vibes,
         }));
+        setLoadedOwner({ id: targetId, userId: data.userId ?? null });
         setCurrentItineraryId(opts?.shared ? null : targetId);
         setSharedEntry(!!opts?.shared);
         setRestoredTrip(!opts?.shared);
@@ -451,6 +465,7 @@ export function useTripPlanner(initialRequest?: Partial<TripFormData>) {
     justSaved,
     handleSaveItinerary,
     currentItineraryId, // 🎬 영상 슬롯이 쓰는 여정 id
+    ownItineraryId,
     setCurrentItineraryId,
     videoBtn,
     sharingAction, // "share" | "calendar" | null = 눌린 버튼만 선택색+스피너 (2026-07-22 사장님 실기기 피드백)
