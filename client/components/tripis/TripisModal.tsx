@@ -62,7 +62,7 @@ export interface GuideRow {
   createdAt: string;
 }
 
-// ⚠️ 수정금지(승인필요) 2026-11-18 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · 끝나면 그 여정 화면 자동 전환 · 앱 안 동작 그대로 (정본 §외부 영상 → 여정)
+// ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
 export type TripisOpenParams =
   | {
       mode: "itinerary";
@@ -70,6 +70,7 @@ export type TripisOpenParams =
       day?: number;
       canGenerate?: boolean;
       fromLink?: boolean;
+      sub?: string;
       ensureOwn?: () => Promise<number | null | undefined>;
     }
   | { mode: "guide"; guides: GuideRow[]; index: number };
@@ -292,7 +293,7 @@ function TripisModalInner({
         <View style={styles.contentFrame}>
           {viewMode === "itinerary" && itineraryId != null ? (
             itinerary ? (
-              // ⚠️ 수정금지(승인필요) 2026-11-18 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · 끝나면 그 여정 화면 자동 전환 · 앱 안 동작 그대로 (정본 §외부 영상 → 여정)
+              // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
               <VideoPlaySlot
                 key={effectiveDay}
                 itineraryId={itineraryId}
@@ -310,6 +311,7 @@ function TripisModalInner({
                     : undefined
                 }
                 startMuted={params.mode === "itinerary" && params.fromLink}
+                sub={params.mode === "itinerary" ? params.sub : undefined}
               />
             ) : (
               <View style={styles.loadingWrap}>

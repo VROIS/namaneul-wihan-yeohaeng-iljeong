@@ -25,6 +25,8 @@ export interface DayVideo {
   partial?: { skipped: number; total: number; reason: string };
   /** ⚠️ 수정금지(승인필요) 2026-09-26 사장님 결정 = 10초 조각 = R2 금고 주소 + 든 장소 번호(장소로 바로 찾기·대화형 수정 재료) (정본 §) */
   clips?: { key: string; places: number[] }[];
+  /** ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 배포 링크 전용 자막판(언어 → R2 주소) · 앱 안은 url(대사 언어 원본) 고정 (정본 §자막판 링크) */
+  subs?: Record<string, string>;
 }
 
 // ⚠️ 수정금지(승인필요) 2026-08-03 §22 검수(사장님 승인) = **외래키를 걸지 않는다** = 라이브 DB 와 동일(§19-4).

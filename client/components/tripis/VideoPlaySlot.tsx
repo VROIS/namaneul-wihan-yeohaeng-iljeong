@@ -20,6 +20,7 @@ export interface DayVideo {
   scenesDone: number;
   totalScenes: number;
   error?: string; // 실패 사유(서버 예외 문구 그대로 = 뭉개기 금지 SSOT, 2026-08-06)
+  subs?: Record<string, string>;
 }
 
 interface Props {
@@ -32,9 +33,10 @@ interface Props {
   onGenerate(): void; // 생성 요청 = 껍데기 소유 함수 1벌(§0)
   onVideoByDay(v: Record<string, DayVideo>): void; // 폴링 결과를 껍데기로 올림
   pauseSignal?: number; // 껍데기가 멈춤을 요청할 때마다 1씩 오름(공유 시트를 열 때)
-  // ⚠️ 수정금지(승인필요) 2026-11-18 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · 끝나면 그 여정 화면 자동 전환 · 앱 안 동작 그대로 (정본 §외부 영상 → 여정)
+  // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
   onFinish?: () => void;
   startMuted?: boolean;
+  sub?: string;
 }
 
 export default function VideoPlaySlot({
@@ -49,6 +51,7 @@ export default function VideoPlaySlot({
   pauseSignal = 0,
   onFinish,
   startMuted,
+  sub,
 }: Props) {
   const { t } = useTranslation();
   const [pollTick, setPollTick] = useState(0); // 폴링 재가동 신호 = 네트워크 1회 오류에도 다음 폴링 이어감(§22 react-best)
@@ -94,14 +97,14 @@ export default function VideoPlaySlot({
   return (
     <View style={styles.body}>
       {dayVideo?.status === "succeeded" && dayVideo.url ? (
-        // ⚠️ 수정금지(승인필요) 2026-11-18 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · 끝나면 그 여정 화면 자동 전환 · 앱 안 동작 그대로 (정본 §외부 영상 → 여정)
+        // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
         <View style={styles.playerBox}>
           {/* 화면 풀 채움 + 터치 시 재생·정지 컨트롤 = useNativeControls(이전 영상보기 그대로).
               videoStyle = 웹에서 contain 강제(2026-08-01 사장님 "잘림" 실측 = 웹이 cover 로 그려 위아래가 잘렸음.
               이전 모듈이 다 보였던 비밀 = contain = 전체가 항상 보이게 축소). */}
           <Video
             ref={videoRef}
-            source={{ uri: dayVideo.url }}
+            source={{ uri: (sub && dayVideo.subs?.[sub]) || dayVideo.url }}
             style={styles.player}
             videoStyle={
               { width: "100%", height: "100%", objectFit: "contain" } as any

@@ -1,4 +1,4 @@
-// ⚠️ 수정금지(승인필요) 2026-11-18 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · 끝나면 그 여정 화면 자동 전환 · 앱 안 동작 그대로 (정본 §외부 영상 → 여정)
+// ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
 import React, { useState } from "react";
 import { Platform } from "react-native";
 
@@ -9,13 +9,16 @@ function readOnce(): TripisOpenParams | null {
   const url = new URL(window.location.href);
   const m = /^(\d+)-(\d+)$/.exec(url.searchParams.get("video") || "");
   if (!m) return null;
+  const sub = url.searchParams.get("sub") || undefined;
   url.searchParams.delete("video");
+  url.searchParams.delete("sub");
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   return {
     mode: "itinerary",
     itineraryId: Number(m[1]),
     day: Number(m[2]),
     fromLink: true,
+    sub,
   };
 }
 
