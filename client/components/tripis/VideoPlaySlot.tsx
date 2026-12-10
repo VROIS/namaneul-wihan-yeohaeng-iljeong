@@ -33,7 +33,7 @@ interface Props {
   onGenerate(): void; // 생성 요청 = 껍데기 소유 함수 1벌(§0)
   onVideoByDay(v: Record<string, DayVideo>): void; // 폴링 결과를 껍데기로 올림
   pauseSignal?: number; // 껍데기가 멈춤을 요청할 때마다 1씩 오름(공유 시트를 열 때)
-  // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
+  // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 바닥 = 그 여정 화면(처음부터) · 끝나거나 닫으면 그 여정 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
   onFinish?: () => void;
   startMuted?: boolean;
   sub?: string;
@@ -97,7 +97,7 @@ export default function VideoPlaySlot({
   return (
     <View style={styles.body}>
       {dayVideo?.status === "succeeded" && dayVideo.url ? (
-        // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
+        // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 바닥 = 그 여정 화면(처음부터) · 끝나거나 닫으면 그 여정 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
         <View style={styles.playerBox}>
           {/* 화면 풀 채움 + 터치 시 재생·정지 컨트롤 = useNativeControls(이전 영상보기 그대로).
               videoStyle = 웹에서 contain 강제(2026-08-01 사장님 "잘림" 실측 = 웹이 cover 로 그려 위아래가 잘렸음.

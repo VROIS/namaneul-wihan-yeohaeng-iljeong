@@ -62,7 +62,7 @@ export interface GuideRow {
   createdAt: string;
 }
 
-// ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
+// ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 바닥 = 그 여정 화면(처음부터) · 끝나거나 닫으면 그 여정 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
 export type TripisOpenParams =
   | {
       mode: "itinerary";
@@ -79,19 +79,13 @@ interface Props {
   visible: boolean;
   params: TripisOpenParams | null;
   onClose(): void;
-  onCity?(cityId: number): void;
 }
 
-export default function TripisModal({
-  visible,
-  params,
-  onClose,
-  onCity,
-}: Props) {
+export default function TripisModal({ visible, params, onClose }: Props) {
   if (!visible || !params) return null;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <TripisModalInner params={params} onClose={onClose} onCity={onCity} />
+      <TripisModalInner params={params} onClose={onClose} />
     </Modal>
   );
 }
@@ -99,11 +93,9 @@ export default function TripisModal({
 function TripisModalInner({
   params,
   onClose,
-  onCity,
 }: {
   params: TripisOpenParams;
   onClose(): void;
-  onCity?(cityId: number): void;
 }) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -144,15 +136,13 @@ function TripisModalInner({
       const it = await ir.json();
       if (!mountedRef.current) return;
       setItinerary(it);
-      // ⚠️ 수정금지(승인필요) 2026-11-04 최적값 = 받은 여정의 도시 번호를 여는 쪽에 넘긴다(영상 링크 → 메인 검색창 = 같은 조회 한 번) (정본 2026-11-04)
-      if (it?.cityId) onCity?.(it.cityId);
       const v = await vr.json();
       if (!mountedRef.current) return;
       setVideoByDay(v.videoByDay || {});
     } catch (e) {
       console.error("[TripisModal] 로드 오류:", e);
     }
-  }, [itineraryId, viewMode, onCity, i18n.language]);
+  }, [itineraryId, viewMode, i18n.language]);
 
   useEffect(() => {
     loadAll();
@@ -293,7 +283,7 @@ function TripisModalInner({
         <View style={styles.contentFrame}>
           {viewMode === "itinerary" && itineraryId != null ? (
             itinerary ? (
-              // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 끝나면 그 여정 화면 자동 전환 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
+              // ⚠️ 수정금지(승인필요) 2026-12-10 사장님 결정 = 외부 링크(?video=)로 들어온 영상만 소리 끈 채 자동 재생 · &sub=언어 = 그 자막판 · 바닥 = 그 여정 화면(처음부터) · 끝나거나 닫으면 그 여정 · 앱 안은 대사 언어 원본 그대로 (정본 §자막판 링크)
               <VideoPlaySlot
                 key={effectiveDay}
                 itineraryId={itineraryId}
@@ -307,7 +297,7 @@ function TripisModalInner({
                 pauseSignal={pauseSignal}
                 onFinish={
                   params.mode === "itinerary" && params.fromLink
-                    ? handleViewItinerary
+                    ? onClose
                     : undefined
                 }
                 startMuted={params.mode === "itinerary" && params.fromLink}
