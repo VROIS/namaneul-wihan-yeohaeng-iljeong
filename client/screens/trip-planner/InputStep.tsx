@@ -123,10 +123,12 @@ export default function InputStep({ planner }: { planner: PlannerApi }) {
       changeStage(1);
     }
   }, [readyCities]);
-  // ⚠️ 수정금지(승인필요) 2026-11-05 사장님 결정 = 링크 `?bts` = 메인이 뜬 뒤 BTS 랜딩으로 바로(BTS 버튼과 같은 이동) (정본 2026-11-05)
+  // ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = 링크 `?bts` = BTS 랜딩 · `?bts=pick` = 인증·지구본 없이 7명 고르기(BTSMiniApp) (정본 2026-12-12)
   useEffect(() => {
-    if (navigation && takeBtsFromUrl())
-      (navigation as any).navigate("BTSLanding");
+    if (!navigation) return;
+    const target = takeBtsFromUrl();
+    if (target === "pick") (navigation as any).navigate("BTSMiniApp");
+    else if (target === "landing") (navigation as any).navigate("BTSLanding");
   }, [navigation]);
 
   const handleOpenVideo = (city: ReadyCity, rep: RepCard) => {

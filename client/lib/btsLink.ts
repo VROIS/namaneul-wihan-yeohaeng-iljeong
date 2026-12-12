@@ -1,16 +1,20 @@
-// ⚠️ 수정금지(승인필요) 2026-11-05 사장님 결정 = 웹 주소 `?bts` 로 들어오면 메인 첫 화면 뒤 곧바로 BTS 랜딩 = 한 번 쓰면 비운다(cityLink 와 같은 1회 읽기) (정본 2026-11-05)
+// ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = 웹 주소 `?bts` = BTS 랜딩 · `?bts=pick` = 인증 없이 7명 고르기 화면으로 바로 = 한 번 쓰면 비운다 (정본 2026-12-12)
 import { Platform } from "react-native";
 
-function readOnce(): boolean {
-  if (Platform.OS !== "web") return false;
-  if (typeof window === "undefined" || !window.location) return false;
-  return new URLSearchParams(window.location.search).has("bts");
+export type BtsLinkTarget = "landing" | "pick" | null;
+
+function readOnce(): BtsLinkTarget {
+  if (Platform.OS !== "web") return null;
+  if (typeof window === "undefined" || !window.location) return null;
+  const q = new URLSearchParams(window.location.search);
+  if (!q.has("bts")) return null;
+  return q.get("bts") === "pick" ? "pick" : "landing";
 }
 
 let pending = readOnce();
 
-export function takeBtsFromUrl(): boolean {
+export function takeBtsFromUrl(): BtsLinkTarget {
   const v = pending;
-  pending = false;
+  pending = null;
   return v;
 }

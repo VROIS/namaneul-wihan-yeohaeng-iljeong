@@ -19,6 +19,8 @@ export type BTSCity = {
   longitude?: number | null;
   // ⚠️ 2026-07-31 사장님 승인(BTS D단계) = 공연 시각("19:00" 등, 서버가 이미 내려줌).
   showTime?: string | null;
+  // ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = 손님상 준비 여부(서버 readyCities 1벌) · false = 알약은 보이나 누르면 준비 중 (정본 2026-12-12)
+  ready?: boolean;
 };
 
 // ⚠️ 수정금지(승인필요) 2026-10-16 사장님 SSOT = **공연 임박 5개 도시를 고르는 규칙 = 이 함수 1벌.**
@@ -104,7 +106,11 @@ export function BTSProvider({ children }: { children: React.ReactNode }) {
       .then((cityRows: BTSCity[]) => {
         if (!Array.isArray(cityRows) || cityRows.length === 0) return;
         setCities(cityRows);
-        setSelectedCity(pickImminentCities(cityRows)[0] || cityRows[0]);
+        // ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = 처음 열리는 도시 = 임박 5개 중 준비된 첫 도시 (정본 2026-12-12)
+        const imminent = pickImminentCities(cityRows);
+        setSelectedCity(
+          imminent.find((c) => c.ready) || imminent[0] || cityRows[0],
+        );
       })
       .catch(() => {})
       .finally(() => setIsLoadingCities(false));

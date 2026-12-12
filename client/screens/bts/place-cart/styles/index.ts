@@ -242,4 +242,11 @@ export const styles = StyleSheet.create({
     color: "#FFFFFF",
     letterSpacing: 0.5,
   },
+  // ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = 준비 안 된 도시 알약 → 화면 가운데 준비 중 안내 = 도시 알약과 같은 LiquidButton · 캐릭터 고유 색 (정본 2026-12-12)
+  soonToast: {
+    position: "absolute",
+    top: "45%",
+    alignSelf: "center",
+    zIndex: 100,
+  },
 });

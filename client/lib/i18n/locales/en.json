@@ -197,7 +197,8 @@
       "cartTitle": "Going together {{count}}/{{max}}",
       "remove": "Remove",
       "cta": "Let's go together",
-      "errorLoad": "Couldn't load places"
+      "errorLoad": "Couldn't load places",
+      "comingSoon": "Coming soon"
     }
   },
   "saved": {

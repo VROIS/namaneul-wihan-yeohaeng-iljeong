@@ -15,6 +15,7 @@ import { getRoleFromDb, getUserIdFromReq } from "./auth-user";
 import { chargeOnSuccess, precheckFeature } from "../shared/credits";
 import { readMapsKey } from "./keys";
 import { readCachedPlaceTranslations } from "./best-itinerary/translate";
+import { readyCities } from "./best-itinerary/city-resolver";
 import {
   CHARACTER_PRIMARY_CATEGORY,
   COMPANION_VIBE_CATEGORIES,
@@ -501,6 +502,8 @@ function registerBtsRoutes(app: Express, openDb: OpenDb): void {
   app.get("/api/bts/cities", async (_req: Request, res: Response) => {
     const { db, close } = openDb();
     try {
+      // ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = BTS 알약 5개는 그대로 · 준비 여부 = 홈 도시 카드와 같은 readyCities 1벌 · 준비 안 된 도시 = 누르면 준비 중 (정본 2026-12-12)
+      const readyIds = new Set((await readyCities(db)).map((c) => c.id));
       const rows = await db
         .select({
           id: cities.id,
@@ -544,6 +547,7 @@ function registerBtsRoutes(app: Express, openDb: OpenDb): void {
           showTime,
           latitude: r.latitude ? Number(r.latitude) : null,
           longitude: r.longitude ? Number(r.longitude) : null,
+          ready: readyIds.has(r.id),
         };
       });
 

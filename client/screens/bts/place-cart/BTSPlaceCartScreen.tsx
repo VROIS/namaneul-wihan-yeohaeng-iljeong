@@ -211,9 +211,20 @@ export default function BTSPlaceCartScreen() {
     [togglePlace],
   );
 
-  // ⚠️ 수정금지(승인필요) 2026-08-08 판단3종 지적 = **지금 보고 있는 도시를 다시 누르면 아무 일도 안 한다.**
+  // ⚠️ 수정금지(승인필요) 2026-12-12 사장님 결정 = 준비 안 된 도시 알약 = 도시를 바꾸지 않고 준비 중 안내만 · 지금 보고 있는 도시를 다시 누르면 아무 일도 안 한다 (정본 2026-12-12)
+  const [soonVisible, setSoonVisible] = useState(false);
+  useEffect(() => {
+    if (!soonVisible) return;
+    const timer = setTimeout(() => setSoonVisible(false), 1800);
+    return () => clearTimeout(timer);
+  }, [soonVisible]);
   const handleCityPick = useCallback(
     (city: BTSCity) => {
+      if (!city.ready) {
+        haptic("light");
+        setSoonVisible(true);
+        return;
+      }
       if (city.id === selectedCity?.id) return;
       cartGen.current += 1; // 도시가 실제로 바뀌는 그 순간에만 세대를 올린다
       haptic("light");
@@ -512,6 +523,16 @@ export default function BTSPlaceCartScreen() {
         </View>
       </ScrollView>
 
+      {soonVisible && (
+        <View style={styles.soonToast} pointerEvents="none">
+          <LiquidButton
+            label={t("bts.placeCart.comingSoon")}
+            size="lg"
+            tint={tint}
+            variant="selected"
+          />
+        </View>
+      )}
       {/* 📌 메인앱 5단 하단 탭바 고정 부착 */}
       <MainAppBottomTabBar activeTab="BTS" />
     </View>
