@@ -7,3 +7,4 @@ export * from "./system";
 export * from "./expert";
 export * from "./credits";
 export * from "./promo";
+export * from "./link-opens";

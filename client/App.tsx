@@ -17,6 +17,7 @@ import {
 } from "@expo-google-fonts/space-grotesk"; // ⚠️ 수정금지(승인필요) — BTS 랜딩 모던 타이포
 import * as SplashScreen from "expo-splash-screen";
 
+import "@/lib/linkOpen";
 import { initI18nLanguage } from "@/lib/i18n";
 import { queryClient } from "@/lib/query-client";
 import RootStackNavigator from "@/navigation/RootStackNavigator";

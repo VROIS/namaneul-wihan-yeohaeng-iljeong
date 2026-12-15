@@ -65,6 +65,7 @@ import { registerGeminiRoutes } from "./routes-gemini";
 import { registerAdminKeysRoutes } from "./routes-admin-keys";
 import { registerItineraryGenerateRoutes } from "./routes-itinerary-generate";
 import { registerAppErrorRoutes } from "./routes-app-errors";
+import { registerLinkOpenRoutes } from "./routes-link-open";
 import { registerAdminKeyTestRoutes } from "./routes-admin-keytest";
 import { registerRestRoutes } from "./routes-rest";
 import { registerItineraryGenerateDbRoutes } from "./routes-itinerary-generate-db";
@@ -192,6 +193,8 @@ registerVideoGenerateRoutes(app, openDb);
 registerPublicPageRoutes(app, openDb);
 // ⚠️ 수정금지(승인필요) 2026-11-09 사장님 결정 = 예약 버튼 제휴 /go (정본 2026-11-09)
 registerGoRoutes(app, openDb);
+// ⚠️ 수정금지(승인필요) 2026-12-15 사장님 결정 = 앱 링크 열림 기록 (정본 C-1 링크 열림 기록)
+registerLinkOpenRoutes(app, openDb);
 
 app.get("/api/cities/:id", async (req, res) => {
   const { db, close } = openDb();
