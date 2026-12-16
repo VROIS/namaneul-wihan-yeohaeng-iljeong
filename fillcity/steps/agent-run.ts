@@ -68,6 +68,7 @@ const INSTRUCTION = path.join(
   ) =>
     runAgents({
       label: "classify",
+      browser: true,
       instruction: INSTRUCTION,
       ranges: list,
       promptOf: (j) =>

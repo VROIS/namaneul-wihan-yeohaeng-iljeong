@@ -134,6 +134,7 @@ const INSTRUCTION = path.join(
   ) =>
     runAgents({
       label: "check",
+      browser: true,
       instruction: INSTRUCTION,
       ranges: list,
       promptOf: (j) =>

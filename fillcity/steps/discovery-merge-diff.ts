@@ -7,6 +7,7 @@ import {
 } from "../../worker/lib/services/shared/local-paths";
 import { fileURLToPath } from "url";
 import { DIFF_SECTIONS } from "./common";
+import { absorbProven } from "../../worker/lib/services/fill/gmaps-absorb";
 import {
   ballotMark,
   doorSameKind,
@@ -169,7 +170,10 @@ function deserializeGroup(g: any): Group {
     staged = saved.staged.map((s: any) => ({
       ...s,
       g: deserializeGroup(s.g),
-      bucket: s.orig === "new" ? "new" : "confirm",
+      bucket:
+        s.orig !== "new" && absorbProven(s.by.split("+"), majorityCat(s.g.cats))
+          ? "confirm"
+          : "new",
     }));
     cityRows = saved.cityRows;
     countBefore = saved.countBefore;
@@ -526,7 +530,7 @@ function deserializeGroup(g: any): Group {
         staged.push({
           ...side,
           orig: "confirm",
-          bucket: "confirm",
+          bucket: absorbProven(tiers, majorityCat(g.cats)) ? "confirm" : "new",
           psr: r,
           by: tiers.join("+"),
         });

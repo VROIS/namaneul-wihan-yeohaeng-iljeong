@@ -130,6 +130,17 @@ const houseNo = (s: unknown) => {
   const m = /\b(\d{1,5})\b/.exec(norm(s));
   return m ? m[1] : null;
 };
+// ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 주소가 같다 = 번지 숫자가 같고 길·동네 이름이 하나 이상 같다 = 알아보는 문과 발굴 관문(식당·쇼핑 같은 가게 증거)이 같이 쓰는 1벌 (정본 §2026-12-16)
+export const sameAddress = (
+  a: unknown,
+  b: unknown,
+  cityTok: Set<string> = new Set(),
+): boolean => {
+  const ha = houseNo(a);
+  return (
+    !!ha && ha === houseNo(b) && shared(toks(a, cityTok), toks(b, cityTok)) >= 1
+  );
+};
 const shared = (A: Set<string>, B: Set<string>) => {
   let n = 0;
   for (const t of A) if (B.has(t)) n++;
@@ -205,6 +216,7 @@ type Feat = {
   exactKo: boolean;
   cont: boolean;
   contMin: number;
+  contJac: number;
   sh: number;
   jac: number;
   jw: number;
@@ -222,6 +234,7 @@ function feat(g: GeminiPlace, r: RecognizeRow, cityTok: Set<string>): Feat {
   let exact = false,
     cont = false,
     contMin = 0,
+    contJac = 0,
     sh = 0,
     jac = 0,
     jw = 0,
@@ -242,6 +255,7 @@ function feat(g: GeminiPlace, r: RecognizeRow, cityTok: Set<string>): Feat {
       }
       const u = A.size + B.size - s;
       if (u && s / u > jac) jac = s / u;
+      if (u && contains(A, B) && s / u > contJac) contJac = s / u;
       if (Math.abs(a.length - b.length) < 40) {
         jw = Math.max(jw, jaroWinkler(a, b));
         lev = Math.max(lev, levRatio(a, b));
@@ -252,12 +266,7 @@ function feat(g: GeminiPlace, r: RecognizeRow, cityTok: Set<string>): Feat {
     }
   const gk = norm(g.nameKo),
     rk = norm(r.name_ko);
-  const hg = houseNo(g.address),
-    hr = houseNo(r.address);
-  const addrNum =
-    !!hg &&
-    hg === hr &&
-    shared(toks(g.address, cityTok), toks(r.address, cityTok)) >= 1;
+  const addrNum = sameAddress(g.address, r.address, cityTok);
   const d =
     g.lat && g.lng && r.lat != null && r.lng != null
       ? distanceMetersFromCoords(g.lat, g.lng, r.lat, r.lng)
@@ -267,6 +276,7 @@ function feat(g: GeminiPlace, r: RecognizeRow, cityTok: Set<string>): Feat {
     exactKo: !!gk && gk === rk,
     cont,
     contMin,
+    contJac,
     sh,
     jac,
     jw,
@@ -300,9 +310,10 @@ const TIERS: {
     rest: false,
   },
   { why: "이름 80% 같음", ok: (f) => f.lev >= 0.8, dist: INF, rest: true },
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 단어 겹침은 한쪽 이름의 단어가 다른 쪽에 전부 들어 있을 때만 = 양쪽에 서로 없는 이름 단어가 있으면 다른 곳(Taman Margasatwa Ragunan ≠ Taman Anggrek Ragunan) (정본 §2026-12-16)
   {
     why: "이름 토큰 겹침 + 3km",
-    ok: (f) => f.jac >= 0.34,
+    ok: (f) => f.contJac >= 0.34,
     dist: 3000,
     rest: true,
   },

@@ -15,9 +15,12 @@ import {
   toEur,
 } from "../../worker/lib/services/shared/price-eur";
 import { lastGoogleLogs } from "../../worker/lib/services/shared/local-paths";
+import { namesAgree } from "../../worker/lib/services/shared/recognize-place";
+import { foldAccents } from "../../worker/lib/services/shared/text-fold";
 import {
   AGENT_WORKERS,
   DIFF_SECTIONS,
+  LODGING_LABEL,
   diffSectionItems,
   latestReport,
   ledgerKey,
@@ -215,6 +218,47 @@ export function checkFindItem2(v: any): string[] {
   return bad;
 }
 
+// ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 찾기 일꾼은 명단의 그 장소 자체를 찾는다 = 찾은 것 = 그대로·이름 변경·이전·영구 폐업·주소 오류 다섯 가지뿐 · 이름이 제미니 이름과 다르면 "이름 변경"이고 읽은 글에 옛 이름과 새 이름이 둘 다 있어야 받는다 · 숙소 분류(호텔·리조트 등)는 받지 않는다 = 그 자리 후속 가게·감싼 건물·지역은 찾은 것이 아니다 (정본 §2026-12-16)
+export const FIND_WHAT = [
+  "그대로",
+  "이름 변경",
+  "이전",
+  "영구 폐업",
+  "주소 오류",
+];
+export function checkFindSame(v: any, item: any): string[] {
+  if (v?.found !== true) return [];
+  const bad: string[] = [];
+  if (!FIND_WHAT.includes(v.what))
+    bad.push(
+      `what = ${FIND_WHAT.join("·")} 중 하나(그 자리 후속 가게·다른 곳 안·지역은 못 찾음 = found=false)`,
+    );
+  if (LODGING_LABEL.test(String(v.label ?? "")))
+    bad.push(`숙소 분류(${v.label})는 명단의 그 장소가 아니다`);
+  const ours = [item?.name_en, item?.name_local];
+  if (!namesAgree(v.google_name, ours)) {
+    const s = v["단계"] ?? {};
+    const read = [
+      s["구글검색"]?.["힌트"],
+      ...(Array.isArray(s["출처"])
+        ? s["출처"].map((x: any) => x?.["읽은 글"])
+        : []),
+    ].join(" ");
+    const words = (x: unknown) =>
+      foldAccents(String(x ?? "").toLowerCase())
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter((w) => w.length >= 3);
+    const seen = new Set(words(read));
+    const has = (x: unknown) =>
+      words(x).length > 0 && words(x).every((w) => seen.has(w));
+    if (v.what !== "이름 변경" || !has(v.google_name) || !ours.some(has))
+      bad.push(
+        `구글 이름(${v.google_name})이 명단 이름과 다르다 = 이름 변경이면 what="이름 변경" + 옛 이름과 새 이름이 둘 다 든 읽은 글 원문 · 아니면 다른 곳 = found=false`,
+      );
+  }
+  return bad;
+}
+
 /** 검문 결과 = 어긴 행(이유) · 못 한 행(인증·중단으로 결과가 없는 행)은 따로 담는다. */
 export type AuditResult = { bad: Map<number, string[]>; missing: Set<number> };
 const MISSING_TEXT =
@@ -231,7 +275,7 @@ export async function auditWithRetry(o: {
   dir: string;
   nextK: number;
 }): Promise<Map<number, string[]>> {
-  // ⚠️ 수정금지(승인필요) 2026-10-23 사장님 결정 = 어긴 행은 회차 사이에 어긴 이유를 유지한다 = 결과 파일에서 빠져도 못 한 행으로 바뀌어 다시 맡기지 않는다 (정본 §2026-10-23)
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 어긴 행은 회차 사이에 어긴 이유를 유지한다 · 다시 맡기기 앞뒤로 사람 인증 대기 1벌을 부른다 = 다시 맡긴 일꾼이 구글 인증에 막혔으면 풀린 뒤 그 행을 한 번 더 맡긴다 (정본 §2026-12-16)
   const violated = new Map<number, string[]>();
   let missing = new Set<number>();
   const audit = () => {
@@ -253,8 +297,7 @@ export async function auditWithRetry(o: {
       .sort((a, b) => a - b);
     if (!orders.length) break;
     for (const n of orders) if (!isMissing(n)) resent.add(n);
-    if (orders.some(isMissing))
-      await waitHumanCleared("일꾼 단계 = 못 한 행 이어서");
+    await waitHumanCleared("일꾼 단계 = 다시 맡기기 전");
     const per = Math.ceil(orders.length / AGENT_WORKERS);
     const groups = Array.from(
       { length: Math.ceil(orders.length / per) },
@@ -281,6 +324,8 @@ export async function auditWithRetry(o: {
       ),
     );
     await o.retry(groups, retryFile);
+    if (await waitHumanCleared("일꾼 단계 = 다시 맡긴 뒤"))
+      for (const n of orders) resent.delete(n);
     bad = audit();
     console.log(
       `═══ 판단 순서 검문 ${round + 1}차 = 받지 않은 행 ${bad.size} ═══`,

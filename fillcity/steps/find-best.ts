@@ -35,6 +35,7 @@ import {
   auditWithRetry,
   checkFindItem,
   checkFindItem2,
+  checkFindSame,
 } from "./procedure-check";
 
 loadEnv();
@@ -215,6 +216,7 @@ type Found = {
   ) =>
     runAgents({
       label: "find",
+      browser: true,
       instruction: INSTRUCTION,
       ranges: list,
       promptOf: (j) =>
@@ -251,7 +253,7 @@ type Found = {
       for (const r of Array.isArray(arr) ? arr : []) {
         if (!Number.isInteger(r?.order) || !items[r.order]) continue;
         seen.add(r.order);
-        const why = checkItem(r);
+        const why = [...checkItem(r), ...checkFindSame(r, items[r.order])];
         if (why.length) {
           bad.set(r.order, why);
           out.push({ ...r, 받지않은이유: why });

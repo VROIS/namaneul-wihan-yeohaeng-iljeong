@@ -57,7 +57,7 @@ export function pageLabel(raw: string): string {
 
 const HOTEL_WIDGET =
   /Check availability|Check in \/ Check out|Hotel details|Hotel class/i;
-const LODGING_LABEL =
+export const LODGING_LABEL =
   /hotel|hostel|lodge|resort|bed & breakfast|\binn\b|guest ?house|motel|residence|villa|apart/i;
 
 export function isLodgingPage(raw: string): boolean {
@@ -342,6 +342,36 @@ export function bokmyeongOk(file: string): boolean {
   }
 }
 
+// ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 일꾼이 지시문을 읽었다는 증거 = 필시티가 판마다 아무 줄 3개(앞·가운데·뒤 셋으로 나눠 하나씩)를 부르고 일꾼은 그 줄의 앞 20글자를 그대로 옮겨 쓴다 = 기계가 원문과 대조(15글자 이상 · 그 줄이 그 글자로 시작) · 틀리거나 빠지면 읽지 않은 것 = 결과를 받지 않는다 (정본 §2026-12-16)
+const lineOf = (s: string) => s.replace(/\r$/, "").trim();
+function readQuiz(file: string): number[] {
+  const lines = fs.readFileSync(file, "utf-8").split("\n");
+  const nums = lines.flatMap((l, i) => (lineOf(l).length >= 20 ? [i + 1] : []));
+  const third = Math.max(1, Math.floor(nums.length / 3));
+  return [0, 1, 2].map((p) => {
+    const part = nums.slice(p * third, p === 2 ? nums.length : (p + 1) * third);
+    return part[Math.floor(Math.random() * part.length)];
+  });
+}
+function readProven(bok: string, file: string, quiz: number[]): boolean {
+  try {
+    const got = JSON.parse(fs.readFileSync(bok, "utf-8"));
+    const lines = fs.readFileSync(file, "utf-8").split("\n");
+    return (
+      got?.["읽음"] === true &&
+      quiz.every((n) => {
+        const said = String(got?.["줄"]?.[String(n)] ?? "").trim();
+        return (
+          Array.from(said).length >= 15 &&
+          lineOf(lines[n - 1] ?? "").startsWith(said)
+        );
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
 // ⚠️ 수정금지(승인필요) 2026-10-24 사장님 결정 = 일꾼 띄우기 1벌 = 몫마다 동시에, 결과 파일이 없거나 읽음({"읽음": true})이 없으면 한 번 더(최대 2번) · 검토·정제·분류·찾기·최종 점검 다섯 단계가 전부 이것을 부른다 (정본 §2026-10-24)
 type AgentRange = { k: number; from: number; to: number };
 export async function runAgents(a: {
@@ -352,18 +382,50 @@ export async function runAgents(a: {
   doneOf: (j: AgentRange) => boolean;
   dir: string;
   readDb?: boolean;
+  browser?: boolean;
 }): Promise<{ k: number; ok: boolean }[]> {
-  // ⚠️ 수정금지(승인필요) 2026-10-24 사장님 결정 = 일꾼이 전용 크롬에 연 탭은 일꾼이 끝나면 필시티가 닫는다(일꾼 단계 시작 때 없던 탭만) = 묵은 탭이 쌓여 크롬이 멈추던 것(92번 첫 판 · 64번 탭 15개) (정본 §2026-10-24)
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 구글을 여는 일꾼은 앞 단계(목록·대조)와 같이 각자 창 하나씩 = 필시티가 일꾼마다 전용 크롬에 창을 열어 주고(openWindow 1벌 · 화면 밖) 일꾼은 그 창만 쓴다 · 일꾼이 끝나면 필시티가 닫는다(일꾼 단계 시작 때 없던 탭·창 전부) (정본 §2026-12-16)
   const before = new Set((await cdpPages()).map((t) => t.id));
+  const wins =
+    a.browser && process.env.GMAPS_CDP
+      ? await openWorkerWindows(a.label, a.ranges)
+      : null;
   try {
-    return await runAgentJobs(a);
+    return await runAgentJobs(a, wins?.marks);
   } finally {
+    await wins?.close();
     for (const t of await cdpPages())
       if (!before.has(t.id))
         await fetch(`${process.env.GMAPS_CDP}/json/close/${t.id}`).catch(
           () => {},
         );
   }
+}
+async function openWorkerWindows(
+  label: string,
+  ranges: AgentRange[],
+): Promise<{ marks: Map<number, string>; close: () => Promise<void> }> {
+  const { chromium } = await import("playwright");
+  const { launchBrowser, openWindow } = await import(
+    "../../worker/lib/services/fill/gmaps-pid-identity/page-reader"
+  );
+  const browser = await launchBrowser(chromium);
+  const marks = new Map<number, string>();
+  const wins: { close: () => Promise<unknown> }[] = [];
+  for (const j of ranges) {
+    const mark = `fillcity-${label}-${j.k}-${Date.now().toString(36)}`;
+    const win = await openWindow(browser);
+    await win.page.goto(`data:text/html,<title>${mark}</title>`);
+    wins.push(win);
+    marks.set(j.k, mark);
+  }
+  return {
+    marks,
+    close: async () => {
+      for (const w of wins) await w.close().catch(() => {});
+      await browser.close().catch(() => {});
+    },
+  };
 }
 const cdpPages = async (): Promise<{ id: string }[]> => {
   if (!process.env.GMAPS_CDP) return [];
@@ -374,15 +436,18 @@ const cdpPages = async (): Promise<{ id: string }[]> => {
     .catch(() => []);
   return list.filter((t) => t?.type === "page");
 };
-function runAgentJobs(a: {
-  label: string;
-  instruction: string;
-  ranges: AgentRange[];
-  promptOf: (j: AgentRange) => string;
-  doneOf: (j: AgentRange) => boolean;
-  dir: string;
-  readDb?: boolean;
-}): Promise<{ k: number; ok: boolean }[]> {
+function runAgentJobs(
+  a: {
+    label: string;
+    instruction: string;
+    ranges: AgentRange[];
+    promptOf: (j: AgentRange) => string;
+    doneOf: (j: AgentRange) => boolean;
+    dir: string;
+    readDb?: boolean;
+  },
+  marks?: Map<number, string>,
+): Promise<{ k: number; ok: boolean }[]> {
   return Promise.all(
     a.ranges.map(async (j) => {
       const t0 = Date.now();
@@ -391,20 +456,21 @@ function runAgentJobs(a: {
       const bok = path.join(a.dir, `bokmyeong-${a.label}-${j.k}.json`);
       for (let attempt = 0; attempt < 2 && !ok; attempt++) {
         fs.rmSync(bok, { force: true });
+        const quiz = readQuiz(a.instruction);
         const code = await runClaudeAgent(
-          `${constitution()}\n\n${a.instruction} 를 처음부터 끝까지 읽는다. 다 읽었으면 ${bok} 에 ${BOKMYEONG_FORMAT} 를 Write 로 쓴다(읽지 않았으면 {"읽음": false} = 네 결과는 받지 않는다). 읽은 지시문 그대로만 일하라 = 읽었다고 쓰고 지시문과 다르게 한 결과는 검문이 버린다.\n\n${a.promptOf(j)}`,
+          `${constitution()}\n\n${a.instruction} 를 처음부터 끝까지 읽는다. 다 읽었으면 ${bok} 에 {"읽음": true, "줄": {${quiz.map((n) => `"${n}": "${n}번째 줄의 앞 20글자"`).join(", ")}}} 를 Write 로 쓴다 = 지시문 파일의 ${quiz.join("·")}번째 줄(Read 가 보여 주는 줄 번호) 앞 20글자를 한 글자도 바꾸지 않고 옮긴다 = 기계가 원문과 대조한다(틀리거나 빠지면 읽지 않은 것 = 네 결과는 받지 않는다). 읽은 지시문 그대로만 일하라 = 읽었다고 쓰고 지시문과 다르게 한 결과는 검문이 버린다.${marks?.has(j.k) ? `\n\n네 창 = 필시티가 전용 크롬에 네 몫으로 창 하나를 열어 두었다. list_pages 에서 주소에 "${marks.get(j.k)}" 가 든 페이지를 select_page 로 고르고 그 페이지만 끝까지 쓴다(navigate_page). new_page 로 새로 열지 않는다. 다른 페이지는 건드리지 않는다.` : ""}\n\n${a.promptOf(j)}`,
           path.join(a.dir, `${a.label}-${j.k}-report.txt`),
           a.readDb,
         );
-        sworn = bokmyeongOk(bok);
+        sworn = readProven(bok, a.instruction, quiz);
         ok = code === 0 && a.doneOf(j) && sworn;
         console.log(
-          `  ${ok ? "✅" : "⚠️"} ${a.label} 일꾼 ${j.k}/${a.ranges.length} (순서 ${j.from}~${j.to}) 종료 ${code} · ${Math.round((Date.now() - t0) / 1000)}초${sworn ? "" : " · 읽음 없음"}${ok ? "" : attempt === 0 ? " = 한 번 더" : ""}`,
+          `  ${ok ? "✅" : "⚠️"} ${a.label} 일꾼 ${j.k}/${a.ranges.length} (순서 ${j.from}~${j.to}) 종료 ${code} · ${Math.round((Date.now() - t0) / 1000)}초${sworn ? "" : " · 읽음 증거 틀림"}${ok ? "" : attempt === 0 ? " = 한 번 더" : ""}`,
         );
       }
       if (!sworn)
         throw new Error(
-          `${a.label} 일꾼 ${j.k} = 두 번 다 지시문을 읽었다는 답({"읽음": true})이 없다 = 이 단계는 진행하지 않는다(${bok})`,
+          `${a.label} 일꾼 ${j.k} = 두 번 다 지시문을 읽었다는 증거(부른 줄의 앞 글자)가 틀렸다 = 이 단계는 진행하지 않는다(${bok})`,
         );
       return { k: j.k, ok };
     }),

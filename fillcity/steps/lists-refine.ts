@@ -203,6 +203,7 @@ function refineDir(selectName: string): string {
     );
     await runAgents({
       label: "open",
+      browser: true,
       instruction: path.join(PROMPTS, "instruction-browser.txt"),
       ranges: openRanges,
       promptOf: (j) =>

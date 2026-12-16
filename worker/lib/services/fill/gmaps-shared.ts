@@ -34,7 +34,7 @@ import {
   sameName,
 } from "./gmaps-pid-identity/gates";
 import { PHOTO_MAX_WIDTH_PX } from "../shared/ts-client";
-import { recognizePlace } from "../shared/recognize-place";
+import { recognizePlace, sameAddress } from "../shared/recognize-place";
 import { uploadToR2 } from "../shared/r2-client";
 import { placeImageKey } from "../../../../shared/r2-paths";
 
@@ -247,11 +247,15 @@ function gateVerdict(
   const far = km != null && km > (isHard(n.cat) ? HARD_MAX_KM : T1_MAX_KM);
   if (far)
     return { why: `환각의심:거리${Math.round(km!)}km(${d.h1})`, tier: null };
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 식당·쇼핑은 이름이 같아도 그 자리라는 증거가 있어야 같은 가게 = 제미니 좌표 1km 안이거나 주소가 같다(번지·길 이름) · 그 밖은 같은 이름 다른 지점 = 넣지 않는다(일꾼 명단) (정본 §2026-12-16)
+  const here =
+    (km != null && km <= T2_MAX_KM) || sameAddress(n.address, d.address, stop);
   const t1 = isHard(n.cat)
-    ? exactMain(n, d.h1, stop) ||
-      exactName(n.aliases, [d.h1], stop) ||
-      (coversName(n.aliases, [d.h1], stop) && km != null && km <= T2_MAX_KM) ||
-      doorSame(n, d, km)
+    ? here &&
+      (exactMain(n, d.h1, stop) ||
+        exactName(n.aliases, [d.h1], stop) ||
+        coversName(n.aliases, [d.h1], stop) ||
+        doorSame(n, d, km))
     : pageName(n, d.h1, stop);
   if (t1) return { why: null, tier: "T1" };
   const chipCats = categoriesOfLabel(d.category);

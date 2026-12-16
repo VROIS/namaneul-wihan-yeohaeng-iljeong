@@ -241,9 +241,23 @@ function ballotPrompt(
     }
     return null;
   }
+  const { saveRaw } = await import(
+    pathToFileURL(path.join(ROOT, "worker/lib/services/shared/save-raw.ts"))
+      .href
+  );
   const parsed = parse(text);
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 못 읽은 응답도 버리지 않는다 = HTTP 상태·오류 글을 찍고 원본을 votefail-{언어} 이름으로 저장한 뒤 실패로 끝낸다 (정본 §2026-12-16)
   if (!parsed) {
-    console.error("✗ JSON 파싱 실패 = 잘림 복구도 실패");
+    console.error(
+      `✗ JSON 파싱 실패 = 잘림 복구도 실패 / HTTP ${resp.status} / 오류 = ${String(j?.error?.message ?? "없음").slice(0, 200)}`,
+    );
+    await saveRaw({
+      source: "gemini",
+      contextId: cityId,
+      tag: `votefail-${lang}`,
+      request: { prompt, model: "gemini-3-flash-preview", lang },
+      raw: { status: resp.status, body: j },
+    });
     await c.end();
     process.exit(1);
   }
@@ -251,10 +265,6 @@ function ballotPrompt(
     `landmarks=${parsed.results?.landmarks?.length ?? 0} restaurants=${parsed.results?.restaurants?.length ?? 0}`,
   );
 
-  const { saveRaw } = await import(
-    pathToFileURL(path.join(ROOT, "worker/lib/services/shared/save-raw.ts"))
-      .href
-  );
   await saveRaw({
     source: "gemini",
     contextId: cityId,

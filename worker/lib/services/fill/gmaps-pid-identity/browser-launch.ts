@@ -1,4 +1,4 @@
-// ⚠️ 수정금지(승인필요) 2026-10-24 사장님 결정 = 구글맵 읽기 브라우저 = GMAPS_CDP(주소)가 있으면 사장님이 로그인해 둔 전용 크롬에 붙는다(로그인 상태 = 제한 보기 없음) · 20초 안에 못 붙으면(크롬은 살아 있는데 묵은 탭에 걸려 멈춤 = 92번 첫 판 사망) 같은 프로필의 전용 크롬을 닫고 최소화로 새로 켜서 한 번 더 붙는다 = 판이 멈추지 않는다 · 없으면 새 크롬 · 한 행 읽기 시간 제한 1벌 = 90초 안에 못 읽으면 그 행은 건너뛰고(다음 판에) 창을 새로 열어 다음 행으로(64번 = 읽기 2차가 검색 페이지 하나에서 11분 멈춤) (정본 §2026-10-24)
+// ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 구글맵 읽기 브라우저 = GMAPS_CDP(주소)가 있으면 사장님이 로그인해 둔 전용 크롬(계정 = Vrois · 프로필 Default 하나만)에 붙는다(로그인 상태 = 제한 보기 없음) · 20초 안에 못 붙으면(크롬은 살아 있는데 묵은 탭에 걸려 멈춤 = 92번 첫 판 사망) 같은 프로필의 전용 크롬을 닫고 최소화로 새로 켜서 한 번 더 붙는다 = 판이 멈추지 않는다 · 없으면 새 크롬 · 한 행 읽기 시간 제한 1벌 = 90초 안에 못 읽으면 그 행은 건너뛰고(다음 판에) 창을 새로 열어 다음 행으로(64번 = 읽기 2차가 검색 페이지 하나에서 11분 멈춤) (정본 §2026-10-24)
 import { spawn, spawnSync } from "child_process";
 
 const CHROME_EXE = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
@@ -25,6 +25,7 @@ async function restartDedicatedChrome(cdpUrl: string): Promise<void> {
       CHROME_EXE,
       `--remote-debugging-port=${new URL(cdpUrl).port}`,
       `--user-data-dir=${CHROME_PROFILE}`,
+      "--profile-directory=Default",
     ],
     { detached: true, stdio: "ignore", windowsHide: true },
   ).unref();

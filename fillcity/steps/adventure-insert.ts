@@ -22,7 +22,10 @@ import {
   VIATOR,
   viatorHeaders,
 } from "../../worker/lib/services/fill/affiliate-links";
-import { distanceKmFromCoords as km } from "../../worker/lib/services/shared/geo-distance";
+import {
+  CITY_RANGE_KM,
+  distanceKmFromCoords as km,
+} from "../../worker/lib/services/shared/geo-distance";
 import { namesAgree } from "../../worker/lib/services/shared/recognize-place";
 import {
   BROWSER_UA,
@@ -302,13 +305,14 @@ async function viatorTop(
     );
     return rec;
   };
-  // ⚠️ 수정금지(승인필요) 2026-11-21 사장님 결정 = 등록된 곳 = 이름·구글 분류·후기가 있고, 붙을 거점(상품 주 목적지의 나라로 nearestHub 1벌)이 이 도시 (정본 2026-11-21)
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 등록된 곳 = 이름·구글 분류·후기가 있고, 장소 좌표가 도시 범위(CITY_RANGE_KM) 안이고, 붙을 거점(상품 주 목적지의 나라로 nearestHub 1벌)이 이 도시 (정본 §2026-12-16)
   const registered = (r: any, cc?: string | null) =>
     !!r?.name &&
     !!r.category &&
     r.reviews > 0 &&
     r.lat != null &&
     r.lng != null &&
+    km(self.lat, self.lng, Number(r.lat), Number(r.lng)) <= CITY_RANGE_KM &&
     nearestHub(ballot.hubs, Number(r.lat), Number(r.lng), cc) === cityId;
   const chosen: { p: Pick; pid: string; page: any; by: string }[] = [];
   const tally: Record<string, number> = {};

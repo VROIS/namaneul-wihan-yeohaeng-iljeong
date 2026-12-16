@@ -219,6 +219,8 @@ export const LIMITED_VIEW_RE =
   /limited view of Google Maps|unusual traffic from your computer network/i;
 // ⚠️ 수정금지(승인필요) 2026-10-23 사장님 결정 = 가격 글자의 돈 표시 1벌 = ISO 3글자 · 알려진 기호 · 그 밖의 현지 기호(RM · ฿ · Rp · S/ 등) = 현지 기호는 도시 나라의 화폐로 환산한다(price-eur currencyOf) (정본 §2026-10-23)
 const CUR = String.raw`[A-Z]{3}|R\$|[$€£¥₩₹]|[A-Z][A-Za-z]|S\/|[^\x00-\x7F\s·–~\d]{1,2}`;
+// ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 숫자 뒤 K 는 1,000 으로 읽는다(Rp 75–100K = 75,000~100,000) · 가격 글자의 K 모양 1벌 (정본 §2026-12-16)
+const KILO = String.raw`(?:K(?![A-Za-z]))?`;
 export function headerPrice(
   mainText: string,
   category: string | null,
@@ -228,7 +230,7 @@ export function headerPrice(
   const head = cut > 0 ? t.slice(0, cut) : t.slice(0, 160);
   const m = head.match(
     new RegExp(
-      String.raw`·\s*((?:${CUR})\s?\d[\d,]*(?:\s?[–~-]\s?\d[\d,]*)?\+?)`,
+      String.raw`·\s*((?:${CUR})\s?\d[\d,]*${KILO}(?:\s?[–~-]\s?\d[\d,]*${KILO})?\+?)`,
     ),
   );
   return m ? priceText(m[1]) : null;
@@ -265,7 +267,7 @@ export function moneyInText(s: string): CardPrice[] {
 }
 
 const PRICE_ANY = new RegExp(
-  String.raw`(?:${CUR})\s?\d[\d,]*(?:\.\d+)?(?:\s?[–~-]\s?\d[\d,]*(?:\.\d+)?)?\+?`,
+  String.raw`(?:${CUR})\s?\d[\d,]*(?:\.\d+)?${KILO}(?:\s?[–~-]\s?\d[\d,]*(?:\.\d+)?${KILO})?\+?`,
 );
 const OFFICIAL_RE = new RegExp(
   /(?:Official site|공식 사이트)\s*\n?\s*/.source +
@@ -320,6 +322,33 @@ export function pagePrices(
     admission: admissionPrice(text),
     perPerson: perPersonPrice(text),
   };
+}
+/** 별점 줄(별점 · 후기 수 · 분류) 묶음에서 분류 글자 = 별점·후기 수 다음에 오는, 꾸밈 없는 글자 조각 중 가격 모양이 아닌 첫 조각. 브라우저 안에서 돈다. */
+function ratingRowLabel(): string {
+  const h1 = document.querySelector("h1");
+  const main = h1?.closest('div[role="main"]');
+  if (!h1 || !main) return "";
+  const rate = Array.from(main.querySelectorAll("span")).find(
+    (e) =>
+      !e.children.length &&
+      !e.className &&
+      /^\d[.,]\d$/.test(e.innerText.trim()),
+  );
+  if (!rate) return "";
+  let box: Element = rate.parentElement!;
+  while (box.parentElement && !box.parentElement.contains(h1))
+    box = box.parentElement;
+  const texts = Array.from(box.querySelectorAll("span"))
+    .filter((e) => !e.children.length && !e.className && !!e.innerText.trim())
+    .map((e) => e.innerText.trim());
+  return (
+    texts
+      .slice(2)
+      .find(
+        (t) =>
+          !/^\D{0,4}\s?\d[\d.,\s]*K?(?:\s?[–~-]\s?\d[\d.,\s]*K?)?\+?$/.test(t),
+      ) ?? ""
+  );
 }
 async function scrollPanel(page: Page): Promise<void> {
   for (let i = 0; i < 3; i++) {
@@ -466,6 +495,7 @@ export async function readPlacePage(
       .trim();
     out.address = a || null;
   }
+  // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 분류 글자는 페이지에 적힌 대로 읽는다 = 분류 단추가 없는 페이지(거리·입장권 있는 명소·호텔)는 별점 줄의 분류 글자를 읽는다(읽을 수 있는 것을 분류 없음으로 두지 않는다) (정본 §2026-12-16)
   out.category =
     (
       await page
@@ -473,7 +503,9 @@ export async function readPlacePage(
         .first()
         .innerText({ timeout: 2000 })
         .catch(() => "")
-    ).trim() || null;
+    ).trim() ||
+    (await page.evaluate(ratingRowLabel).catch(() => "")) ||
+    null;
   if (wantCoords) {
     // 장소 핀(!3d!4d)이 주소창에 실릴 때까지 기다린다 = 화면 중심(@)이 먼저 보여도 그것으로 끝내지 않는다
     await page
@@ -536,12 +568,13 @@ export type CardPrice = { cur: string; lo: number; hi: number | null };
 export function priceText(s: string): CardPrice | null {
   const m = s.match(
     new RegExp(
-      String.raw`(${CUR})\s?(\d[\d,]*(?:\.\d+)?)(?:\s?[–~-]\s?(\d[\d,]*(?:\.\d+)?))?`,
+      String.raw`(${CUR})\s?(\d[\d,]*(?:\.\d+)?)(${KILO})(?:\s?[–~-]\s?(\d[\d,]*(?:\.\d+)?)(${KILO}))?`,
     ),
   );
   if (!m) return null;
-  const num = (x: string) => Number(x.replace(/,/g, ""));
-  return { cur: m[1], lo: num(m[2]), hi: m[3] ? num(m[3]) : null };
+  const kilo = m[3] || m[5] ? 1000 : 1;
+  const num = (x: string) => Number(x.replace(/,/g, "")) * kilo;
+  return { cur: m[1], lo: num(m[2]), hi: m[4] ? num(m[4]) : null };
 }
 export function cardPrice(snippet: string): CardPrice | null {
   const seg = snippet.match(/\d[.,]\d\s*(?:\([\d.,]+\))?\s*·\s*([^·]+)/)?.[1];
