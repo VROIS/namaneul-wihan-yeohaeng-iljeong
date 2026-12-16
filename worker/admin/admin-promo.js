@@ -59,18 +59,22 @@
   };
   const fresh = (iso) => Date.now() - Date.parse(iso) < DAY;
 
-  // ── 자료 → 게시물별 하루 증가 · 편 묶음 ──
+  // ⚠️ 수정금지(승인필요) 2026-12-15 사장님 결정 = 게시물별 하루 증가 · 첫 숫자는 게시한 날의 증가(나중에 자동 등록된 영상의 누적이 등록한 날에 몰리지 않게) (정본 C-1 홍보 자동)
   function model(data) {
     const posts = data.posts.map((p) => {
       const pts = [...p.points].sort((a, b) => (a.d < b.d ? -1 : 1));
+      const day = parisDay(p.postedAt);
       const inc = {};
       let pv = 0;
       let pr = 0;
       let lastV = null;
       let lastR = null;
-      for (const q of pts) {
+      pts.forEach((q, i) => {
         const r = q.l == null && q.c == null ? null : (q.l ?? 0) + (q.c ?? 0);
-        const e = (inc[q.d] = { v: null, r: null });
+        const e = (inc[i === 0 && day < q.d ? day : q.d] = {
+          v: null,
+          r: null,
+        });
         if (q.v != null) {
           e.v = q.v - pv;
           pv = lastV = q.v;
@@ -79,8 +83,8 @@
           e.r = r - pr;
           pr = lastR = r;
         }
-      }
-      return { ...p, pts, inc, lastV, lastR, day: parisDay(p.postedAt) };
+      });
+      return { ...p, pts, inc, lastV, lastR, day };
     });
     const eps = new Map();
     for (const p of posts) {
@@ -159,7 +163,8 @@
       if (!at)
         return `<span class="pr-mute2"><b style="color:${c.color}">●</b> ${c.name} 입력 없음</span>`;
       const d = parisDay(at);
-      return `<span><b style="color:${c.color}">●</b> ${c.name} ${d === today ? "" : md(d) + " "}${parisTime(at)} ${c.k === "youtube" ? "자동" : "입력"}</span>`;
+      // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 유튜브·인스타·틱톡·스레드 4채널 = 자동 · X 는 그대로 (정본 C-1 홍보 자동)
+      return `<span><b style="color:${c.color}">●</b> ${c.name} ${d === today ? "" : md(d) + " "}${parisTime(at)} ${c.k === "x" ? "입력" : "자동"}</span>`;
     }).join("");
     return `<div class="pr-box pr-head"><div class="pr-segs" role="group" aria-label="기간">${btns}</div><div class="pr-last"><span>마지막 갱신 (파리)</span>${last}</div></div>`;
   }
@@ -466,16 +471,33 @@
     return `<section class="pr-box"><div class="pr-t"><h2>편별 성과</h2><span class="pr-mute">열 머리를 누르면 정렬 · 기본 = 조회 많은 순</span></div><div class="pr-scroll"><table class="pr-table"><thead><tr><th scope="col" class="pr-ep">편</th>${th("total", "조회")}${th("inc", span)}${CH.map((c) => th(c.k, c.short, c.color)).join("")}${th("react", "반응")}<th scope="col">원본</th></tr></thead><tbody>${body}</tbody></table></div><div class="pr-mute">조회 정의는 채널마다 다릅니다(예: YouTube 는 재생 시작 때 셈). 합계는 대략값 · "—" = 입력 없음(0 아님)</div></section>`;
   }
 
-  // ── 숏폼 → 앱 ──
-  function funnelHtml(m, w, signups) {
+  // ⚠️ 수정금지(승인필요) 2026-12-15 사장님 결정 = ② 영상 링크로 들어옴 = 링크 열림 기록(link_opens) 기간 합 + 많이 열린 화면 3 (정본 C-1 링크 열림 기록)
+  const screenName = (s) => {
+    const [k, v] = s.split("&")[0].split("=");
+    if (k === "itineraryId") return `${v} 여정`;
+    if (k === "bts") return v === "pick" ? "BTS 7명" : "BTS 첫 화면";
+    if (k === "city") return `도시 ${v}`;
+    return `영상 ${v}`;
+  };
+
+  function funnelHtml(m, w, signups, opens) {
     const span = st.period ? `${st.period}일` : "전체 기간";
     const v = sumInc(m.posts, w.days, "v").sum;
     const su = w.days.reduce((a, d) => a + (signups[d] || 0), 0);
+    const inWin = new Set(w.days);
+    const by = {};
+    for (const o of opens) if (inWin.has(o.d)) by[o.s] = (by[o.s] || 0) + o.n;
+    const lo = Object.values(by).reduce((a, n) => a + n, 0);
+    const top = Object.entries(by)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([s, n]) => `${esc(screenName(s))} ${fmt(n)}`)
+      .join(" · ");
     const box = (label, val, sub, dim) =>
       `<div class="pr-fn"><div class="pr-lab">${label}</div><div class="pr-mid"${dim ? ' style="color:#8A96B0"' : ""}>${val}</div><div class="pr-mute">${sub}</div></div>`;
     return `<section class="pr-box"><div class="pr-t"><h2>숏폼 → 앱 (같은 ${span} 나란히)</h2><span class="pr-mute">같은 사람을 따라간 퍼널이 아님 · 이어진 구간만 비율 표시</span></div><div class="pr-fns">${[
       box("① 숏폼 조회", fmt(v), "5채널 합"),
-      box("② 영상 링크로 들어옴", "—", "기록 없음", true),
+      box("② 영상 링크로 들어옴", fmt(lo), top || "아직 없음"),
       box("③ 가입", fmt(su), "앱 기록 · 가입 크레딧 50"),
       box("④ [App] 버튼", "—", "기록 없음", true),
     ].join("")}</div></section>`;
@@ -524,7 +546,7 @@
     const d = st.data;
     if (!d.posts.length) {
       root.innerHTML =
-        '<div class="pr-box pr-empty">아직 홍보 집계가 없습니다. YouTube 는 1시간마다 자동, 다른 채널은 어사이드 입력 뒤 보입니다.</div>';
+        '<div class="pr-box pr-empty">아직 홍보 집계가 없습니다. YouTube·Instagram·TikTok·Threads 는 1시간마다 자동으로 들어옵니다.</div>';
       return;
     }
     const m = model(d);
@@ -532,7 +554,7 @@
     const rw = root.clientWidth || 600;
     const two = rw >= 930;
     const cw = Math.max(240, (two ? Math.floor((rw - 14) / 2) : rw) - 30);
-    root.innerHTML = `<div class="pr-wrap">${headHtml(m, d.today)}${cardsHtml(m, w, d.signups)}<div class="pr-charts" style="grid-template-columns:${two ? "1fr 1fr" : "1fr"}">${channelChart(m, w, d.today, cw)}${topChart(m, w, cw)}</div>${tableHtml(m, w)}${funnelHtml(m, w, d.signups)}</div>`;
+    root.innerHTML = `<div class="pr-wrap">${headHtml(m, d.today)}${cardsHtml(m, w, d.signups)}<div class="pr-charts" style="grid-template-columns:${two ? "1fr 1fr" : "1fr"}">${channelChart(m, w, d.today, cw)}${topChart(m, w, cw)}</div>${tableHtml(m, w)}${funnelHtml(m, w, d.signups, d.linkOpens)}</div>`;
   }
 
   function onClick(ev) {

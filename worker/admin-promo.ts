@@ -5,7 +5,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "../shared/schema";
 import type { OpenDb } from "./db-types";
 
-const { apiKeys, promoPosts, promoStats, users } = schema;
+const { apiKeys, linkOpens, promoPosts, promoStats, users } = schema;
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -141,22 +141,80 @@ async function postsByVideo(db: AnyDb, channel: string, re: RegExp) {
   return byVideo;
 }
 
-// 유튜브 공개 숫자(무료 할당량) = 50편씩 한 번에
+// ⚠️ 수정금지(승인필요) 2026-12-15 사장님 결정 = 유튜브·틱톡 = 채널 영상 목록을 통째로 받아 새 영상은 스스로 등록 (정본 C-1 홍보 자동)
+const YT_UPLOADS = "UU81HIgNZc3kFaFUOMyCkiug"; // TRIPIS 채널(@tripis_app) 올린 영상 목록
+const TT_URL = (id: string) => `https://www.tiktok.com/@tripis_app/video/${id}`;
+const YT_URL = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+
+async function registerNew(
+  db: AnyDb,
+  channel: string,
+  byVideo: Map<string, number>,
+  videos: { id: string; title: string; at: Date; url: string }[],
+) {
+  for (const v of videos) {
+    if (byVideo.has(v.id)) continue;
+    const title = v.title.trim().replace(/\s+/g, " ");
+    const [p] = await db
+      .insert(promoPosts)
+      .values({
+        episode: title.slice(0, 40) || v.at.toISOString().slice(0, 10),
+        track: /BTS/i.test(title) ? "bts" : "city",
+        channel,
+        url: v.url,
+        postedAt: v.at,
+      })
+      .onConflictDoNothing({ target: promoPosts.url })
+      .returning({ id: promoPosts.id });
+    if (p) byVideo.set(v.id, p.id);
+  }
+}
+
+// 유튜브 공개 숫자(무료 할당량) = 채널 올린 영상 목록 → 50편씩 한 번에
 export async function youtubePromoTick(db: AnyDb): Promise<number> {
   const key = await keyOf(db, "YOUTUBE_API_KEY");
   if (!key) return 0;
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+    const r = await fetch(
+      `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${YT_UPLOADS}&key=${key}${pageToken ? `&pageToken=${pageToken}` : ""}`,
+    );
+    if (!r.ok) throw new Error(`YouTube 목록 ${r.status}`);
+    const body = (await r.json()) as {
+      items?: { contentDetails: { videoId: string } }[];
+      nextPageToken?: string;
+    };
+    ids.push(...(body.items ?? []).map((i) => i.contentDetails.videoId));
+    pageToken = body.nextPageToken;
+  } while (pageToken);
   const byVideo = await postsByVideo(db, "youtube", YT_ID);
-  const ids = [...byVideo.keys()];
   let saved = 0;
   for (let i = 0; i < ids.length; i += 50) {
     const r = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${ids.slice(i, i + 50).join(",")}&key=${key}`,
+      `https://www.googleapis.com/youtube/v3/videos?part=statistics,snippet&id=${ids.slice(i, i + 50).join(",")}&key=${key}`,
     );
     if (!r.ok) throw new Error(`YouTube ${r.status}`);
     const body = (await r.json()) as {
-      items?: { id: string; statistics?: Record<string, string> }[];
+      items?: {
+        id: string;
+        statistics?: Record<string, string>;
+        snippet: { title: string; publishedAt: string };
+      }[];
     };
-    const rows = (body.items ?? []).map((v) => ({
+    const items = body.items ?? [];
+    await registerNew(
+      db,
+      "youtube",
+      byVideo,
+      items.map((v) => ({
+        id: v.id,
+        title: v.snippet.title,
+        at: new Date(v.snippet.publishedAt),
+        url: YT_URL(v.id),
+      })),
+    );
+    const rows = items.map((v) => ({
       postId: byVideo.get(v.id)!,
       views: num(v.statistics?.viewCount),
       likes: num(v.statistics?.likeCount),
@@ -170,12 +228,14 @@ export async function youtubePromoTick(db: AnyDb): Promise<number> {
 
 interface TikTokVideo {
   id: string;
+  title: string;
+  create_time: number;
   view_count?: number;
   like_count?: number;
   comment_count?: number;
 }
 
-// 틱톡 공식 API(무료) = 새로 고친 열쇠(돌 때마다 바뀜 = 바로 저장) → 우리 영상 목록 20편씩
+// 틱톡 공식 API(무료) = 새로 고친 열쇠(돌 때마다 바뀜 = 바로 저장) → 우리 영상 목록 20편씩 → 새 영상은 스스로 등록
 export async function tiktokPromoTick(db: AnyDb): Promise<number> {
   const [clientKey, clientSecret, refreshToken] = await Promise.all(
     ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REFRESH_TOKEN"].map(
@@ -213,7 +273,7 @@ export async function tiktokPromoTick(db: AnyDb): Promise<number> {
   let saved = 0;
   for (let page = 0; page < 10; page++) {
     const r = await fetch(
-      "https://open.tiktokapis.com/v2/video/list/?fields=id,view_count,like_count,comment_count",
+      "https://open.tiktokapis.com/v2/video/list/?fields=id,title,create_time,view_count,like_count,comment_count",
       {
         method: "POST",
         headers: {
@@ -229,7 +289,19 @@ export async function tiktokPromoTick(db: AnyDb): Promise<number> {
     };
     if (!r.ok || (body.error?.code && body.error.code !== "ok"))
       throw new Error(`TikTok 목록 ${r.status} ${body.error?.code ?? ""}`);
-    const rows = (body.data?.videos ?? [])
+    const videos = body.data?.videos ?? [];
+    await registerNew(
+      db,
+      "tiktok",
+      byVideo,
+      videos.map((v) => ({
+        id: v.id,
+        title: v.title,
+        at: new Date(v.create_time * 1000),
+        url: TT_URL(v.id),
+      })),
+    );
+    const rows = videos
       .filter((v) => byVideo.has(v.id))
       .map((v) => ({
         postId: byVideo.get(v.id)!,
@@ -245,26 +317,28 @@ export async function tiktokPromoTick(db: AnyDb): Promise<number> {
   return saved;
 }
 
-// 메타(인스타·스레드) 공식 API(무료) = 60일 열쇠를 하루 한 번 연장해 바로 저장 → 우리 글 목록 → 글마다 숫자
+// ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 인스타 = 비즈니스 Tripis 시스템 사용자 열쇠(만료 없음 · 연장 안 함)로 graph.facebook.com 우리 계정 번호 목록·숫자 (정본 C-1 홍보 자동)
 interface MetaApi {
   channel: "instagram" | "threads";
   keyName: string;
   base: string;
-  refreshGrant: string;
+  list: string;
+  refreshGrant?: string;
   insightMetrics: string;
 }
 const META: MetaApi[] = [
   {
     channel: "instagram",
     keyName: "INSTAGRAM_ACCESS_TOKEN",
-    base: "https://graph.instagram.com",
-    refreshGrant: "ig_refresh_token",
+    base: "https://graph.facebook.com/v27.0",
+    list: "17841465034878926/media",
     insightMetrics: "views",
   },
   {
     channel: "threads",
     keyName: "THREADS_ACCESS_TOKEN",
     base: "https://graph.threads.net/v1.0",
+    list: "me/threads",
     refreshGrant: "th_refresh_token",
     insightMetrics: "views,likes,replies",
   },
@@ -277,7 +351,7 @@ async function metaToken(db: AnyDb, api: MetaApi): Promise<string | null> {
     .where(and(eq(apiKeys.keyName, api.keyName), eq(apiKeys.isActive, true)));
   const token = k?.v?.trim();
   if (!token) return null;
-  if (Date.now() - k.at.getTime() < 864e5) return token;
+  if (!api.refreshGrant || Date.now() - k.at.getTime() < 864e5) return token;
   const host = api.base.replace(/\/v[\d.]+$/, "");
   const r = await fetch(
     `${host}/refresh_access_token?grant_type=${api.refreshGrant}&access_token=${token}`,
@@ -307,10 +381,10 @@ async function metaPromoTick(db: AnyDb, api: MetaApi): Promise<number> {
   const byCode = await postsByVideo(db, api.channel, META_ID);
   const fields =
     api.channel === "instagram"
-      ? "id,permalink,like_count,comments_count"
-      : "id,permalink";
+      ? "id,permalink,timestamp,caption,like_count,comments_count"
+      : "id,permalink,timestamp,text";
   let next: string | undefined =
-    `${api.base}/me/${api.channel === "instagram" ? "media" : "threads"}?fields=${fields}&limit=50&access_token=${token}`;
+    `${api.base}/${api.list}?fields=${fields}&limit=50&access_token=${token}`;
   let saved = 0;
   for (let page = 0; next && page < 10; page++) {
     const r = await fetch(next);
@@ -318,12 +392,34 @@ async function metaPromoTick(db: AnyDb, api: MetaApi): Promise<number> {
       data?: {
         id: string;
         permalink?: string;
+        timestamp?: string;
+        caption?: string;
+        text?: string;
         like_count?: number;
         comments_count?: number;
       }[];
       paging?: { next?: string };
     };
     if (!r.ok) throw new Error(`${api.channel} 목록 ${r.status}`);
+    // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 인스타·스레드도 새 게시물 스스로 등록 = 유튜브·틱톡과 같은 registerNew 1벌 (정본 C-1 홍보 자동)
+    await registerNew(
+      db,
+      api.channel,
+      byCode,
+      (body.data ?? []).flatMap((m) => {
+        const code = m.permalink?.match(META_ID)?.[1];
+        return code && m.timestamp
+          ? [
+              {
+                id: code,
+                title: m.caption ?? m.text ?? "",
+                at: new Date(m.timestamp),
+                url: m.permalink!,
+              },
+            ]
+          : [];
+      }),
+    );
     for (const m of body.data ?? []) {
       const postId = byCode.get(m.permalink?.match(META_ID)?.[1] ?? "");
       if (!postId) continue;
@@ -362,7 +458,7 @@ export const threadsPromoTick = (db: AnyDb) => metaPromoTick(db, META[1]);
 // 저장본 자료 = 게시물마다 파리 하루의 마지막 숫자 · 하루별 가입 수 (기간·증가·순위 계산은 화면)
 export async function promoSummaryData(db: AnyDb) {
   const statDay = parisDay(promoStats.capturedAt);
-  const [posts, points, signups] = await Promise.all([
+  const [posts, points, signups, opens] = await Promise.all([
     db.select().from(promoPosts).orderBy(asc(promoPosts.postedAt)),
     db
       .selectDistinctOn([promoStats.postId, statDay], {
@@ -382,6 +478,15 @@ export async function promoSummaryData(db: AnyDb) {
       })
       .from(users)
       .groupBy(sql`1`),
+    // ⚠️ 수정금지(승인필요) 2026-12-15 사장님 결정 = 링크 열림 = 파리 하루 × 화면별 횟수 (정본 C-1 링크 열림 기록)
+    db
+      .select({
+        d: parisDay(linkOpens.openedAt),
+        s: linkOpens.screen,
+        n: count(),
+      })
+      .from(linkOpens)
+      .groupBy(sql`1`, linkOpens.screen),
   ]);
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Paris",
@@ -400,5 +505,6 @@ export async function promoSummaryData(db: AnyDb) {
         .map(({ d, at, v, l, c }) => ({ d, at, v, l, c })),
     })),
     signups: Object.fromEntries(signups.map((s) => [s.d, Number(s.n)])),
+    linkOpens: opens.map((o) => ({ d: o.d, s: o.s, n: Number(o.n) })),
   };
 }
