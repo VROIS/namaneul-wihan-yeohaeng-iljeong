@@ -37,6 +37,11 @@ import { PHOTO_MAX_WIDTH_PX } from "../shared/ts-client";
 import { recognizePlace, sameAddress } from "../shared/recognize-place";
 import { uploadToR2 } from "../shared/r2-client";
 import { placeImageKey } from "../../../../shared/r2-paths";
+import {
+  googleCandidates,
+  isAmbiguousName,
+  readInNewWindow,
+} from "./gmaps-google-find";
 
 interface CopyEntry {
   lang: string;
@@ -59,6 +64,7 @@ export interface NewEntry {
   aliases?: string[];
   isBest?: boolean;
   noXY?: boolean;
+  __rowId?: number; // 창고에 이미 있는 행(후처리 재읽기) = 못 읽은 칸은 옛값을 둔다
   psrHint?: {
     psrId: number;
     psrName: string;
@@ -235,7 +241,6 @@ function gateVerdict(
   d: any,
   stop: Set<string>,
 ): { why: string | null; tier: "T1" | "T2" | null } {
-  if (!n.aliases?.length) return { why: null, tier: null };
   const km =
     !n.noXY &&
     n.lat != null &&
@@ -250,6 +255,12 @@ function gateVerdict(
   // ⚠️ 수정금지(승인필요) 2026-12-16 사장님 결정 = 식당·쇼핑은 이름이 같아도 그 자리라는 증거가 있어야 같은 가게 = 제미니 좌표 1km 안이거나 주소가 같다(번지·길 이름) · 그 밖은 같은 이름 다른 지점 = 넣지 않는다(일꾼 명단) (정본 §2026-12-16)
   const here =
     (km != null && km <= T2_MAX_KM) || sameAddress(n.address, d.address, stop);
+  // ⚠️ 수정금지(승인필요) 2026-12-17 사장님 결정 = 별칭 없는 행(발굴·후처리)도 거리·자리 관문(위 두 줄)을 지난다 · 이름 관문은 별칭이 있을 때만 (정본 §2026-12-17)
+  if (!n.aliases?.length)
+    return {
+      why: isHard(n.cat) && !here ? `자리증거없음(${d.h1})` : null,
+      tier: null,
+    };
   const t1 = isHard(n.cat)
     ? here &&
       (exactMain(n, d.h1, stop) ||
@@ -305,6 +316,8 @@ type PageTools = {
   preclean?: boolean;
   rawRows: any[];
   parallel?: number; // 창 수(기본 5). 제한 보기가 잦으면 1로 천천히
+  browser?: any; // readAll 이 채운다(새 창 읽기용)
+  browserUa?: string;
 };
 
 // ⚠️ 수정금지(승인필요) 2026-09-29 사장님 결정 = 7요소(이름·주소·좌표·리뷰수·영업상태·cid·사진)를 다 갖춘 곳만 창고에 넣는다(못 갖추면 raw 에 이유만). 베스트(제미니 별칭 있는 시드)는 모두 면제 = 이름·좌표·cid 만 있으면 넣고, 구글에 없는 것은 없는 대로(주소는 제미니 것) (pool-radius 2026-09-01 원칙 확장). 사진은 장소가 붙을 도시 폴더에 올린다 (정본 §)
@@ -332,16 +345,19 @@ export async function readOne(
   const more = [...new Set(n.aliases ?? [])]
     .filter((a) => a !== n.name && a !== n.nameLocal)
     .slice(0, 2);
-  type Step = { q: string; near: typeof near; addr?: true };
-  const steps: Step[] = [
-    { q: q1, near },
-    ...(q2 ? [{ q: q2, near }] : []),
-    ...(n.nameLocal && n.nameLocal !== n.name
-      ? [{ q: n.nameLocal, near }]
-      : []),
-    ...more.map((a): Step => ({ q: a, near })),
-    ...(n.address ? [{ q: n.address, near, addr: true } as Step] : []),
-  ];
+  type Step = { q: string; near: typeof near; addr?: true; google?: true };
+  // ⚠️ 수정금지(승인필요) 2026-12-17 사장님 결정 = 이름이 애매한 말(거리·동네·섬)이면 구글 검색(장소명+주소)의 패널로 CID 를 먼저 얻는다 (정본 §2026-12-17)
+  const steps: Step[] = isAmbiguousName(n)
+    ? [{ q: q1, near, google: true }]
+    : [
+        { q: q1, near },
+        ...(q2 ? [{ q: q2, near }] : []),
+        ...(n.nameLocal && n.nameLocal !== n.name
+          ? [{ q: n.nameLocal, near }]
+          : []),
+        ...more.map((a): Step => ({ q: a, near })),
+        ...(n.address ? [{ q: n.address, near, addr: true } as Step] : []),
+      ];
   const tried = new Set<string>();
   let last: {
     d: any;
@@ -354,7 +370,10 @@ export async function readOne(
       if (tried.has(s.q + "@" + JSON.stringify(s.near))) continue;
       tried.add(s.q + "@" + JSON.stringify(s.near));
       q = s.q;
-      const r1 = await t.listCandidates(page, s.q, "en", s.near);
+      const r1: { candidates: Candidate[]; limited?: boolean; why?: string } =
+        s.google
+          ? await googleCandidates(page, n, t.cityNameEn)
+          : await t.listCandidates(page, s.q, "en", s.near);
       if (r1.limited) {
         why = LIMITED_WHY;
         break;
@@ -366,17 +385,11 @@ export async function readOne(
       if (!picked) {
         why = r1.candidates.length
           ? `목록:후보${r1.candidates.length}/일치없음`
-          : "없음";
+          : (r1.why ?? "없음");
         continue;
       }
-      d = await t.readPlacePage(
-        page,
-        `cid:${picked.cid}`,
-        "en",
-        true,
-        t.photoMaxWidthPx,
-        r1.single, // ⚠️ 수정금지(승인필요) 2026-10-06 사장님 결정 = 단일 결과는 이미 그 페이지 = 재이동 없이 읽는다 (정본 §)
-      );
+      // ⚠️ 수정금지(승인필요) 2026-12-17 사장님 결정 = CID 페이지는 검색에 쓴 창이 아니라 새 창에서 읽고 닫는다(앞 장소 사진이 섞이지 않게) (정본 §2026-12-17)
+      d = await readInNewWindow(t, `cid:${picked.cid}`);
       if (d.limited) {
         why = LIMITED_WHY;
         break;
@@ -423,7 +436,9 @@ export async function readOne(
     if (!d.h1) missing.push("이름");
     if (!d.address && !best) missing.push("주소");
     if (d.urlLat == null || d.urlLng == null) missing.push("좌표");
-    if (d.reviewCount == null && !best) missing.push("리뷰수");
+    // ⚠️ 수정금지(승인필요) 2026-12-17 사장님 결정 = 창고에 이미 있는 행은 후기 수만 못 읽었어도 막지 않는다(나머지를 쓰고 후기 수는 옛값 유지) (정본 §2026-12-17)
+    if (d.reviewCount == null && !best && n.__rowId == null)
+      missing.push("리뷰수");
     if (!d.status && !best) missing.push("영업상태");
     if (!d.photoUrl && !best) missing.push("사진");
     if (!d.mapsUri) missing.push("cid");
@@ -526,7 +541,9 @@ export async function readAll(
         const n = queue.shift();
         if (!n) break;
         stat.pageOpens++;
-        const got = await withTimeout(readOne(page, n, t));
+        const got = await withTimeout(
+          readOne(page, n, { ...t, browser, browserUa }),
+        );
         // ⚠️ 수정금지(승인필요) 2026-10-25 사장님 결정 = 시간 초과는 건너뛰지 않는다 = 창을 새로 열고 그 곳을 이 판 안에서 다시 연다(남은 곳 뒤에 붙여 3번까지) · 그래도 못 열면 "오류:시간 초과"로 돌려주고 부르는 쪽이 못 찾은 베스트(find-best)로 넘긴다 = 잃어버리지 않는다 (정본 §2026-10-25)
         if (got === "timeout") {
           const k = (tries.get(n) ?? 0) + 1;

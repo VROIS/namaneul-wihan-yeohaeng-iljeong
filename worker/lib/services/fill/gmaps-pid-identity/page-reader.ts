@@ -413,8 +413,23 @@ async function readRatingBlock(page: Page): Promise<{
   return { hasBox: true, reviewCount };
 }
 
-// ⚠️ 수정금지(승인필요) 2026-09-01 사장님 확정 = PID 행 사진 = 구글맵 공개 페이지에서 무료 취득(PM 유료콜 0, 실측 400x300·51KB = PM 400x267 동급)
+// ⚠️ 수정금지(승인필요) 2026-12-17 사장님 결정 = A 의 부수 코딩 = 사진은 큰 대표 사진(가로 300 이상)이 뜰 때까지 기다려 그것을 쓴다(창이 많아 느릴 때 작은 그림·다른 장소 그림이 먼저 잡히는 것 방지) (정본 §2026-12-17)
 async function readPhotoUrl(page: Page, w: number): Promise<string | null> {
+  await page
+    .waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll("img")).some((i) => {
+          const u = (i as HTMLImageElement).src;
+          return (
+            u.includes("googleusercontent") &&
+            !u.includes("/a-/") &&
+            Number(u.match(/=w(\d+)-h\d+/)?.[1] ?? 0) >= 300
+          );
+        }),
+      undefined,
+      { timeout: 6000 },
+    )
+    .catch(() => {});
   const src = await page
     .evaluate(() => {
       const ok = Array.from(document.querySelectorAll("img"))
@@ -423,7 +438,11 @@ async function readPhotoUrl(page: Page, w: number): Promise<string | null> {
           (u) => u && u.includes("googleusercontent") && !u.includes("/a-/"),
         )
         .filter((u) => /=w\d+-h\d+/.test(u));
-      return ok[0] || null;
+      return (
+        ok.find((u) => Number(u.match(/=w(\d+)-h\d+/)?.[1] ?? 0) >= 300) ??
+        ok[0] ??
+        null
+      );
     })
     .catch(() => null);
   if (!src) return null;
@@ -437,7 +456,6 @@ export async function readPlacePage(
   hl: string,
   wantCoords: boolean,
   photoWidth?: number,
-  alreadyOpen = false,
 ): Promise<PageData> {
   const out: PageData = {
     h1: null,
@@ -456,19 +474,17 @@ export async function readPlacePage(
     admission: null,
     perPerson: null,
   };
-  // ⚠️ 수정금지(승인필요) 2026-10-06 사장님 결정 = 구글맵 여는 방법 2갈래 = PID · cid + 열기 전 사람 같은 편차(전용 크롬일 때만) · 검색이 단일 결과로 이미 그 페이지를 열었으면(alreadyOpen) 다시 이동하지 않고 그 자리에서 읽는다(같은 페이지 2번 열기 = 인증 재촉·시간 낭비) (정본 §)
-  if (!alreadyOpen) {
-    await humanPause(page);
-    await page.goto(
-      pid.startsWith("cid:")
-        ? `https://maps.google.com/?cid=${encodeURIComponent(pid.slice(4))}&hl=${hl}`
-        : `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(pid)}&hl=${hl}`,
-      { waitUntil: "domcontentloaded", timeout: 30000 },
-    );
-    if (!(await dismissConsent(page))) {
-      out.consentBlocked = true;
-      return out;
-    }
+  // ⚠️ 수정금지(승인필요) 2026-12-17 사장님 결정 = 구글맵 페이지는 항상 새로 연다(cid·PID 모두 · 열기 전 사람 같은 편차) = 앞 장소 화면 위에서 읽어 사진이 섞이는 길을 없앤다 (정본 §2026-12-17)
+  await humanPause(page);
+  await page.goto(
+    pid.startsWith("cid:")
+      ? `https://maps.google.com/?cid=${encodeURIComponent(pid.slice(4))}&hl=${hl}`
+      : `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(pid)}&hl=${hl}`,
+    { waitUntil: "domcontentloaded", timeout: 30000 },
+  );
+  if (!(await dismissConsent(page))) {
+    out.consentBlocked = true;
+    return out;
   }
   await page.waitForSelector("h1", { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1500);
@@ -586,14 +602,14 @@ export async function listCandidates(
   query: string,
   hl: string,
   near?: { lat: number; lng: number } | null,
-): Promise<{ single: boolean; candidates: Candidate[]; limited?: boolean }> {
+): Promise<{ candidates: Candidate[]; limited?: boolean }> {
   const at = near ? `/@${near.lat},${near.lng},15z` : "";
   await humanPause(page);
   await page.goto(
     `https://www.google.com/maps/search/${encodeURIComponent(query)}${at}?hl=${hl}`,
     { waitUntil: "domcontentloaded", timeout: 30000 },
   );
-  if (!(await dismissConsent(page))) return { single: false, candidates: [] };
+  if (!(await dismissConsent(page))) return { candidates: [] };
   await page.waitForSelector("h1", { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(2500);
   const limited = LIMITED_VIEW_RE.test(
@@ -602,7 +618,7 @@ export async function listCandidates(
       .innerText({ timeout: 2000 })
       .catch(() => ""),
   );
-  if (limited) return { single: false, candidates: [], limited: true };
+  if (limited) return { candidates: [], limited: true };
   const h1 = (
     await page
       .locator("h1")
@@ -621,7 +637,6 @@ export async function listCandidates(
     const ft = page.url().match(/!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i);
     const at = coordsFromUrl(page.url());
     return {
-      single: true,
       candidates: [
         {
           label: h1,
@@ -667,5 +682,5 @@ export async function listCandidates(
       price: cardPrice(x.text),
     };
   });
-  return { single: false, candidates };
+  return { candidates };
 }
